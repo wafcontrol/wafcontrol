@@ -17,6 +17,10 @@
     <!-- Responsive CSS -->
     <link rel="stylesheet" href="{% static 'dashboard/css/responsive.css' %}">
     <style>
+        /* The theme lays alerts out as flex rows, which splits text and links into columns. */
+        .content-page .alert:not(.d-flex) { display: block; }
+        .country-flag { vertical-align: middle; border-radius: 2px; margin-right: 4px; box-shadow: 0 0 0 1px rgba(0,0,0,.08); }
+        .badge.badge-critical { background-color: #8e1b1b !important; color: #fff !important; }
         /* Sidebar section headings: lighter than the links below them. */
         .iq-sidebar-menu .iq-menu .iq-menu-title {
             font-size: 11px; font-weight: 600; text-transform: uppercase; letter-spacing: .08em;
@@ -231,7 +235,7 @@
 
                 </div>
                 <div class="navbar-breadcrumb">
-                    <h4 class="mb-0 text-dark">Dashboard</h4>
+                    <h4 class="mb-0 text-dark">{{ page_heading }}</h4>
                     <p class="mb-0"><span class="text-danger">Hi {{ request.user.get_full_name }},</span> Great to see
                         you again</p>
                 </div>

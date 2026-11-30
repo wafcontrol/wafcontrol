@@ -39,14 +39,8 @@
                                         <tr>
                                             <td>{{ forloop.counter }}</td>
                                             <td>{{ attacker.ip }}</td>
-                                            <td>
-                                                {% if attacker.flag and attacker.flag|lower != "xx" %}
-                                                <img src="https://flagcdn.com/24x18/{{ attacker.flag|lower }}.png"
-                                                     onerror="this.style.display='none';"
-                                                     alt="{{ attacker.country }}"
-                                                     class="mr-1"
-                                                     style="vertical-align: middle; border-radius: 3px;">
-                                                {% endif %}
+                                            <td class="text-nowrap">
+                                                {% include "dashboard/panel/_flag.html" with code=attacker.flag %}
                                                 {{ attacker.country }}
                                             </td>
                                             <td>{{ attacker.total }}</td>
