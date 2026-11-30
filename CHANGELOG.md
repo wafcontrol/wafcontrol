@@ -20,6 +20,14 @@
 - Syslog attack events include the method and User-Agent (body and cookies are never forwarded).
 
 ### Fixed
+- UI: country flags were loaded from flagcdn.com, so they were broken on servers without direct internet access
+  (and the country name appeared twice where the image failed). They are now bundled as small PNGs
+  (`frontend/static/dashboard/images/flags`, from flag-icons, MIT) and no request leaves the panel.
+- UI: the attacks status filter offered "Detected", a status that is never stored, so it always showed 0 attacks.
+  It now lists Blocked / Critical / High / Medium / Low, and "Not blocked" (old `?status=Detected` links still work).
+  Statuses are shown with their own badge instead of "Detected" for everything not blocked.
+- UI: the top bar showed "Dashboard" on every page; it now names the current page. Attack tables keep time, IP,
+  country and rule on one line. Alerts no longer split their text and links into columns.
 - Attacks stopped being stored when saving the request details failed (e.g. a NUL byte in the body, rejected by
   PostgreSQL, or a missing migration): the error was swallowed and the whole attack dropped. Request details are now
   best effort, NUL bytes are stripped, store errors are logged, and when the tables are out of date the task logs

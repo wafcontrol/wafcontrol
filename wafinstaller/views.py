@@ -277,6 +277,18 @@ class DashboardView(LoginRequiredMixin, TemplateView):
 # Attacks list / critical / top
 # -------------------------
 
+# Attack statuses as stored by the parsers; "Detected" (any status but Blocked) is kept for old links.
+ATTACK_STATUSES = ["Blocked", "Critical", "High", "Medium", "Low"]
+
+
+def filter_attack_status(qs, status):
+    if status == "Detected":
+        return qs.exclude(status="Blocked")
+    if status in ATTACK_STATUSES:
+        return qs.filter(status=status)
+    return qs
+
+
 class WafAttacksView(LoginRequiredMixin, ListView):
     model = Attack
     template_name = "dashboard/panel/attacks.html"
@@ -298,7 +310,7 @@ class WafAttacksView(LoginRequiredMixin, ListView):
         if rule_id:
             qs = qs.filter(rule_id__icontains=rule_id)
         if status:
-            qs = qs.filter(status=status)
+            qs = filter_attack_status(qs, status)
         if start_date:
             qs = qs.filter(timestamp__date__gte=start_date)
         if end_date:
@@ -310,6 +322,7 @@ class WafAttacksView(LoginRequiredMixin, ListView):
 
     def get_context_data(self, **kwargs):
         context = super().get_context_data(**kwargs)
+        context["statuses"] = ATTACK_STATUSES
         context["total_attacks"] = Attack.objects.count()
         context["filtered_count"] = self.get_queryset().count()
 
@@ -414,7 +427,7 @@ class CriticalWafAttacksView(LoginRequiredMixin, ListView):
         if rule_id:
             attacks = attacks.filter(rule_id__icontains=rule_id)
         if status:
-            attacks = attacks.filter(status=status)
+            attacks = filter_attack_status(attacks, status)
         if start_date:
             attacks = attacks.filter(timestamp__date__gte=start_date)
         if end_date:
@@ -426,6 +439,7 @@ class CriticalWafAttacksView(LoginRequiredMixin, ListView):
 
     def get_context_data(self, **kwargs):
         context = super().get_context_data(**kwargs)
+        context["statuses"] = ATTACK_STATUSES
         context["total_attacks"] = Attack.objects.count()
         context["filtered_count"] = self.get_queryset().count()
         return context

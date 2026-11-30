@@ -139,3 +139,26 @@ class ReportPermissionTests(TestCase):
         self.client.force_login(user)
         for name in ("reports", "mail_settings", "report_add"):
             self.assertEqual(self.client.get(reverse(f"wafinstaller:{name}")).status_code, 403)
+
+
+class AttackPagesUiTests(TestCase):
+
+    def setUp(self):
+        self.client.force_login(get_user_model().objects.create_superuser("admin", "a@example.com", "pw"))
+        for status in ["Blocked", "Critical", "High", "Low"]:
+            Attack.objects.create(ip="203.0.113.5", country="Libya", flag="ly", rule_id="942100",
+                                  message="SQLi", uri="/", status=status, severity=3, version="4")
+
+    def test_status_filter_matches_stored_statuses(self):
+        url = reverse("wafinstaller:waf_attacks")
+        for status, expected in [("Critical", 1), ("High", 1), ("Blocked", 1), ("Detected", 3)]:
+            self.assertEqual(self.client.get(url, {"status": status}).context["filtered_count"], expected, status)
+
+    def test_flags_are_served_locally(self):
+        html = self.client.get(reverse("wafinstaller:waf_attacks")).content.decode()
+        self.assertNotIn("flagcdn.com", html)
+        self.assertIn("dashboard/images/flags/ly.png", html)
+
+    def test_page_heading_names_the_page(self):
+        html = self.client.get(reverse("wafinstaller:top-attacker")).content.decode()
+        self.assertIn('<h4 class="mb-0 text-dark">Top Attackers</h4>', html)
