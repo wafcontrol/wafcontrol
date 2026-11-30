@@ -55,7 +55,7 @@
                                 {% if two_factor %}
                                     <p><span class="badge badge-success">Enabled</span></p>
                                     <p class="text-muted small">Reset if the user lost their authenticator device.
-                                        They can set it up again from Admin Setting.</p>
+                                        They can set it up again from User Settings.</p>
                                     <form method="post" onsubmit="return confirm('Reset 2FA for {{ target.username|escapejs }}?');">
                                         {% csrf_token %}
                                         <button type="submit" name="reset_2fa" class="btn btn-danger">Reset 2FA</button>
