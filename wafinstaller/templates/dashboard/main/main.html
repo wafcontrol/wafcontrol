@@ -172,6 +172,20 @@
                         </a>
                     </li>
 
+                    <!-- Mail Settings -->
+                    <li class="{% if request.resolver_match.url_name == 'mail_settings' %}active{% endif %}">
+                        <a href="{% url 'wafinstaller:mail_settings' %}" class="iq-waves-effect">
+                            <i class="las la-envelope iq-arrow-left"></i><span>Mail Settings</span>
+                        </a>
+                    </li>
+
+                    <!-- Reports -->
+                    <li class="{% if request.resolver_match.url_name in 'reports report_add report_edit' %}active{% endif %}">
+                        <a href="{% url 'wafinstaller:reports' %}" class="iq-waves-effect">
+                            <i class="las la-file-pdf iq-arrow-left"></i><span>Reports</span>
+                        </a>
+                    </li>
+
                     <!-- IP Lists -->
                     <li class="{% if request.resolver_match.url_name in 'ip_lists ip_list_add ip_list_edit' %}active{% endif %}">
                         <a href="{% url 'wafinstaller:ip_lists' %}" class="iq-waves-effect">
