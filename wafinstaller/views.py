@@ -41,7 +41,7 @@ from wafinstaller.helper.crs import (
 from .forms import (
     AdminLogin, AdminPasswordForm, AdminProfileForm,
     UserCreateForm, UserEditForm, UserSetPasswordForm, SyslogConfigForm,
-    IpListForm,
+    IpListForm, MailSettingsForm, ReportScheduleForm,
 )
 from wafinstaller.helper.helpers import (
     get_installed_crs_version,
@@ -51,13 +51,14 @@ from wafinstaller.helper.helpers import (
     run_switch_version_script,
     run_updatecrs_script,
 )
-from .models import Attack, CrsVersion, DashboardStat, IpList, UserProfile
+from .models import Attack, CrsVersion, DashboardStat, IpList, ReportSchedule, UserProfile
 from .tasks import CrsFetchError, fetch_crs_versions, fetch_crs_versions_task, run_waf_install
 from wafinstaller.helper.utils import get_crs_full_version, get_rules_dir
 from wafinstaller.helper.server_conf import ServerConfError, get_conf_manager
 from wafinstaller.helper.users import UserManagementError, UserManagementService
 from wafinstaller.helper.geo_index import GeoIndex
 from wafinstaller.helper.ip_lists import WRITERS, IpListError, IpListService
+from wafinstaller.helper.mail import MailConfig, MailError, MailService
 from wafinstaller.helper.syslog import WARNING, SyslogConfig, SyslogService, client_ip
 
 User = get_user_model()
@@ -1684,3 +1685,161 @@ class IpListRefreshGeoView(IpListMixin, View):
         if not done and not failed:
             messages.info(request, "There are no geo lists to refresh.")
         return redirect("wafinstaller:ip_lists")
+
+
+# -------------------------
+# Mail sender (Settings > Mail)
+# -------------------------
+
+@method_decorator(sensitive_post_parameters("password"), name="dispatch")
+class MailSettingsView(SuperuserRequiredMixin, View):
+    template_name = "dashboard/panel/mail_settings.html"
+
+    def _render(self, request, form, cfg):
+        return render(request, self.template_name, {
+            "form": form, "configured": cfg.is_configured, "has_password": bool(cfg.password),
+        })
+
+    def get(self, request):
+        cfg = MailService.config()
+        return self._render(request, MailSettingsForm(initial={**cfg.as_dict(), "test_to": request.user.email}), cfg)
+
+    def post(self, request):
+        old = MailService.config()
+        form = MailSettingsForm(request.POST)
+        if not form.is_valid():
+            return self._render(request, form, old)
+        data = form.cleaned_data
+        if data["password"]:
+            password = data["password"]
+        elif data["clear_password"]:
+            password = ""
+        else:
+            password = old.password  # the field is never pre-filled: empty means "keep"
+        new = MailConfig(host=data["host"], port=data["port"], security=data["security"],
+                         username=data["username"].strip(), password=password,
+                         from_email=data["from_email"] or "", from_name=data["from_name"])
+
+        if "test" in request.POST:
+            if not data.get("test_to"):
+                form.add_error("test_to", "Enter an address to send the test email to.")
+            else:
+                try:
+                    MailService.test(new, data["test_to"])
+                    messages.success(request, f"Test email sent to {data['test_to']}.")
+                except MailError as e:
+                    messages.error(request, f"Test email failed: {e}")
+            return self._render(request, form, old)
+
+        new.save()
+        messages.success(request, "Mail settings saved.")
+        return redirect("wafinstaller:mail_settings")
+
+
+# -------------------------
+# Scheduled email reports (PDF)
+# -------------------------
+
+class ReportMixin(SuperuserRequiredMixin):
+
+    def dispatch(self, request, *args, **kwargs):
+        if request.user.is_authenticated and not self.table_ready():
+            return render(request, "dashboard/panel/reports_list.html", {"missing_table": True})
+        return super().dispatch(request, *args, **kwargs)
+
+    @staticmethod
+    def table_ready():
+        """ReportSchedule is a newer model: its table exists only after `migrate` was run on update."""
+        from django.db import connection
+        try:
+            return ReportSchedule._meta.db_table in connection.introspection.table_names()
+        except Exception:
+            return False
+
+    def get_schedule(self, pk):
+        try:
+            return ReportSchedule.objects.get(pk=pk)
+        except ReportSchedule.DoesNotExist:
+            raise Http404("Report not found")
+
+
+class ReportListView(ReportMixin, View):
+    def get(self, request):
+        return render(request, "dashboard/panel/reports_list.html", {
+            "reports": ReportSchedule.objects.all(),
+            "mail_configured": MailService.config().is_configured,
+        })
+
+
+class ReportFormView(ReportMixin, View):
+    template_name = "dashboard/panel/report_form.html"
+
+    def _render(self, request, form, schedule=None):
+        return render(request, self.template_name, {
+            "form": form, "schedule": schedule, "mail_configured": MailService.config().is_configured,
+        })
+
+    @staticmethod
+    def _initial_first_run():
+        """Tomorrow 08:00 (shown in the form's default time zone, UTC)."""
+        from datetime import timedelta
+        from django.utils import timezone as dj_timezone
+        tomorrow = dj_timezone.now() + timedelta(days=1)
+        return tomorrow.replace(hour=8, minute=0, second=0, microsecond=0, tzinfo=None)
+
+    def get(self, request, pk=None):
+        if pk is None:
+            form = ReportScheduleForm(initial={"interval_value": 7, "interval_unit": "days", "timezone": "UTC",
+                                               "enabled": True, "recipients": request.user.email,
+                                               "first_run": self._initial_first_run()})
+            return self._render(request, form)
+        schedule = self.get_schedule(pk)
+        return self._render(request, ReportScheduleForm(instance=schedule), schedule)
+
+    def post(self, request, pk=None):
+        schedule = self.get_schedule(pk) if pk is not None else None
+        form = ReportScheduleForm(request.POST, instance=schedule)
+        if not form.is_valid():
+            return self._render(request, form, schedule)
+        obj = form.save(commit=False)
+        if schedule is None:
+            obj.created_by = request.user
+        obj.save()
+        messages.success(request, f"Report '{obj.name}' saved. Next report: "
+                                  f"{obj.next_run.astimezone(form._zone()):%Y-%m-%d %H:%M} ({obj.timezone}).")
+        return redirect("wafinstaller:reports")
+
+
+class ReportDeleteView(ReportMixin, View):
+    def post(self, request, pk):
+        schedule = self.get_schedule(pk)
+        schedule.delete()
+        messages.success(request, f"Report '{schedule.name}' deleted.")
+        return redirect("wafinstaller:reports")
+
+
+class ReportSendNowView(ReportMixin, View):
+    """Send the report for the period ending now; the schedule itself is not changed."""
+
+    def post(self, request, pk):
+        from wafinstaller.reports.service import ReportService
+        schedule = self.get_schedule(pk)
+        try:
+            report = ReportService.send(schedule)
+            messages.success(request, f"Report '{schedule.name}' sent to {len(schedule.recipient_list)} "
+                                      f"recipient(s) ({report.data.total:,} attacks).")
+        except MailError as e:
+            messages.error(request, f"Report '{schedule.name}' was not sent: {e}")
+        return redirect("wafinstaller:reports")
+
+
+class ReportPdfView(ReportMixin, View):
+    """Download the report for the period ending now (preview, nothing is emailed)."""
+
+    def get(self, request, pk):
+        from django.http import HttpResponse
+        from wafinstaller.reports.service import ReportService
+        report = ReportService.build(self.get_schedule(pk))
+        response = HttpResponse(report.pdf, content_type="application/pdf")
+        response["Content-Disposition"] = f'attachment; filename="{report.filename}"'
+        return response

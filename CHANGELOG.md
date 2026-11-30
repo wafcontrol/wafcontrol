@@ -3,6 +3,15 @@
 ## Unreleased
 
 ### Added
+- **Scheduled email reports (PDF)**: Reports page to create reports sent every N hours, days, weeks or months,
+  starting at a chosen time in a chosen time zone. Each report covers the period that just ended: totals, attacks
+  over time, status and severity, top IPs, countries, rules, hosts and URIs, and the latest serious attacks.
+  Send Now and Download PDF buttons; last result and error shown per report. Runs are computed from the first
+  scheduled time (month ends and DST do not drift); a late report is sent once and never twice for one period.
+  Celery beat checks every 5 minutes (`send_due_reports`).
+- **Mail settings** (Settings > Mail): SMTP server, port, STARTTLS/SSL, user, password and sender, with a test
+  email. The password is stored encrypted (Fernet, key derived from `SECRET_KEY`). New dependency:
+  `cryptography` (no known vulnerabilities).
 - **Attack request details**: each detected attack now stores the HTTP request that triggered it: method, protocol,
   User-Agent, all headers, cookies and the request body (from ModSecurity audit log sections B and C/I, serial or
   JSON format). Stored once per request (`AttackRequest`) and shared by all rules it triggered. A Method column was
@@ -63,6 +72,8 @@
   `WAFC_NO_RELOAD=1` only validates the config (used by installers and image builds).
 
 ### Upgrade notes
+Reports and mail settings add a table: run `python manage.py makemigrations wafinstaller && python manage.py migrate`
+and `pip install -r requirements.txt` (new `cryptography`), then restart the panel and Celery (beat included).
 Run once on existing servers: `sudo bash scripts/panel_waf_exclusions.sh` (fixes 403 on panel saves and removes the
 global exclusions).
 New table and column: run `python manage.py makemigrations wafinstaller && python manage.py migrate`, then restart
