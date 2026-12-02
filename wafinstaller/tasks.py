@@ -9,7 +9,7 @@ from typing import Dict, List, Tuple
 
 import requests
 from celery import shared_task
-from django.db import IntegrityError
+from django.db import IntegrityError, OperationalError, ProgrammingError
 from django.conf import settings
 from django.utils import timezone  # <-- use Django timezone
 from pathlib import Path
@@ -507,3 +507,16 @@ def fetch_crs_versions_task():
         logger.error("CRS fetch failed: %s", e)
     except Exception as e:
         logger.exception("CRS Fetch Error: %s", e)
+
+
+# ---------- Scheduled email reports ----------
+
+@shared_task
+def send_due_reports():
+    """Email the PDF reports whose time has come (Reports page)."""
+    from wafinstaller.reports.service import ReportService
+    try:
+        return ReportService.run_due()
+    except (ProgrammingError, OperationalError) as e:
+        # The report table does not exist until `migrate` is run after an update.
+        return f"reports skipped: {e.__class__.__name__}"

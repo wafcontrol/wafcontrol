@@ -1,0 +1,114 @@
+{% extends 'dashboard/main/main.html' %}
+{% block title %}Mail Settings - Owasp Wafcontrol{% endblock %}
+
+{% block content %}
+    <div id="content-page" class="content-page">
+        <div class="container-fluid">
+
+            {% for message in messages %}
+                <div class="alert alert-{% if message.tags == 'error' %}danger{% else %}{{ message.tags }}{% endif %}">{{ message }}</div>
+            {% endfor %}
+
+            <div class="row">
+                <div class="col-lg-8">
+                    <div class="iq-card">
+                        <div class="iq-card-header d-flex justify-content-between">
+                            <div class="iq-header-title"><h4 class="card-title">Mail Sender (SMTP)</h4></div>
+                            <div class="align-self-center">
+                                {% if configured %}<span class="badge badge-success">Configured</span>
+                                {% else %}<span class="badge badge-secondary">Not configured</span>{% endif %}
+                            </div>
+                        </div>
+                        <div class="iq-card-body">
+                            <form method="post" novalidate autocomplete="off">
+                                {% csrf_token %}
+                                <div class="row">
+                                    <div class="col-md-8 form-group">
+                                        <label for="{{ form.host.id_for_label }}">{{ form.host.label }}</label>
+                                        {{ form.host }}
+                                        <small class="form-text text-muted">{{ form.host.help_text }}</small>
+                                        {% for error in form.host.errors %}<div class="text-danger small">{{ error }}</div>{% endfor %}
+                                    </div>
+                                    <div class="col-md-4 form-group">
+                                        <label for="{{ form.port.id_for_label }}">{{ form.port.label }}</label>
+                                        {{ form.port }}
+                                        {% for error in form.port.errors %}<div class="text-danger small">{{ error }}</div>{% endfor %}
+                                    </div>
+                                </div>
+                                <div class="form-group">
+                                    <label for="{{ form.security.id_for_label }}">{{ form.security.label }}</label>
+                                    {{ form.security }}
+                                </div>
+                                <div class="row">
+                                    <div class="col-md-6 form-group">
+                                        <label for="{{ form.username.id_for_label }}">{{ form.username.label }}</label>
+                                        {{ form.username }}
+                                        <small class="form-text text-muted">{{ form.username.help_text }}</small>
+                                    </div>
+                                    <div class="col-md-6 form-group">
+                                        <label for="{{ form.password.id_for_label }}">{{ form.password.label }}</label>
+                                        {{ form.password }}
+                                        <small class="form-text text-muted">
+                                            {% if has_password %}A password is stored. {% endif %}{{ form.password.help_text }}
+                                        </small>
+                                        {% if has_password %}
+                                            <div class="form-check mt-1">
+                                                {{ form.clear_password }}
+                                                <label class="form-check-label small" for="{{ form.clear_password.id_for_label }}">{{ form.clear_password.label }}</label>
+                                            </div>
+                                        {% endif %}
+                                    </div>
+                                </div>
+                                <div class="row">
+                                    <div class="col-md-6 form-group">
+                                        <label for="{{ form.from_email.id_for_label }}">{{ form.from_email.label }}</label>
+                                        {{ form.from_email }}
+                                        {% for error in form.from_email.errors %}<div class="text-danger small">{{ error }}</div>{% endfor %}
+                                    </div>
+                                    <div class="col-md-6 form-group">
+                                        <label for="{{ form.from_name.id_for_label }}">{{ form.from_name.label }}</label>
+                                        {{ form.from_name }}
+                                    </div>
+                                </div>
+
+                                <button type="submit" name="save" class="btn btn-primary">Save Settings</button>
+
+                                <hr>
+                                <div class="form-row align-items-end">
+                                    <div class="col-md-8 form-group mb-0">
+                                        <label for="{{ form.test_to.id_for_label }}">{{ form.test_to.label }}</label>
+                                        {{ form.test_to }}
+                                        {% for error in form.test_to.errors %}<div class="text-danger small">{{ error }}</div>{% endfor %}
+                                    </div>
+                                    <div class="col-md-4 form-group mb-0">
+                                        <button type="submit" name="test" class="btn btn-outline-secondary btn-block">Send Test Email</button>
+                                    </div>
+                                </div>
+                                <small class="form-text text-muted">The test uses the values in the form, without saving them.</small>
+                            </form>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="col-lg-4">
+                    <div class="iq-card">
+                        <div class="iq-card-header">
+                            <div class="iq-header-title"><h4 class="card-title">Used for</h4></div>
+                        </div>
+                        <div class="iq-card-body small">
+                            <p>Scheduled PDF attack reports (<a href="{% url 'wafinstaller:reports' %}">Reports</a>).</p>
+                            <p><strong>Common settings</strong></p>
+                            <ul class="pl-3">
+                                <li>Microsoft 365: <code>smtp.office365.com</code>, 587, STARTTLS</li>
+                                <li>Gmail: <code>smtp.gmail.com</code>, 587, STARTTLS (app password)</li>
+                                <li>Local relay: your server, 25, None</li>
+                            </ul>
+                            <p class="mb-0">The password is stored encrypted with a key derived from the panel's
+                                <code>SECRET_KEY</code>. If that key changes, enter the password again.</p>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+{% endblock %}

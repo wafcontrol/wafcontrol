@@ -86,6 +86,7 @@ TEMPLATES = [
                 'django.contrib.messages.context_processors.messages',
                 'wafinstaller.context_processors.server_state',
                 'wafinstaller.context_processors.app_info',
+                'wafinstaller.context_processors.page_heading',
             ],
         },
     },
