@@ -42,6 +42,14 @@
 - Apache installer did not run at all (stray quote, bash syntax error).
 
 ### Security
+- Django 6.1.4 (from 5.2.19). Fixes CVE-2026-124827 (high: server-side file write via GIS `RasterField`
+  assignment) and the other issues of the same release: CVE-2026-132092 (high: SQL injection in `range`/`in`
+  lookups), CVE-2026-115868 (moderate: XSS in `truncatechars_html`), CVE-2026-125673 (cache poisoning via dot
+  segments), CVE-2026-119642 and CVE-2026-127929 (admin changelist information leaks), CVE-2026-132809
+  (`OGRGeometry.wkb` buffer overflow). WafControl does not use the affected GIS, cache or template features, so
+  none was reachable in the panel; the upgrade removes the vulnerable version. asgiref 3.13.0 (required).
+  **Django 6.1 requires Python 3.12 or newer** (Debian 13, Ubuntu 24.04, or Python 3.12 installed next to the
+  system Python on Ubuntu 22.04).
 - Dependencies updated to versions without known vulnerabilities (176 advisories found by pip-audit against the
   PyPI/OSV database): Django 5.2.19 (LTS), Pillow 13.0.0, aiohttp 3.14.5, tornado 6.6.1, gunicorn 27.0.1,
   urllib3 2.8.0, requests 2.34.2, sqlparse 0.6.1, idna 3.20, certifi 2026.11.20, fonttools 4.65.0, plus the
