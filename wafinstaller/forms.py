@@ -3,7 +3,7 @@ from django.contrib.auth.forms import AuthenticationForm
 from django.contrib.auth.models import User
 from django.core.validators import RegexValidator
 
-from wafinstaller.models import IpList
+from wafinstaller.models import IpList, ReportSchedule
 from django.contrib.auth.forms import PasswordChangeForm, SetPasswordForm, UserCreationForm
 
 class AdminLogin(AuthenticationForm):
@@ -180,3 +180,123 @@ class IpListForm(_BootstrapFormMixin, forms.ModelForm):
         else:
             data["countries"] = ""
         return data
+
+
+# -------------------------
+# Mail sender and scheduled reports
+# -------------------------
+
+class MailSettingsForm(_BootstrapFormMixin, forms.Form):
+    host = forms.CharField(required=False, max_length=255, label="SMTP server",
+                           help_text="e.g. smtp.office365.com, smtp.gmail.com or your mail relay.")
+    port = forms.IntegerField(min_value=1, max_value=65535, initial=587, label="Port")
+    security = forms.ChoiceField(label="Encryption")
+    username = forms.CharField(required=False, max_length=255, label="Username",
+                               help_text="Leave empty if the server does not require authentication.")
+    password = forms.CharField(required=False, max_length=512, label="Password",
+                               widget=forms.PasswordInput(render_value=False, attrs={"autocomplete": "new-password"}),
+                               help_text="Stored encrypted. Leave empty to keep the current password.")
+    clear_password = forms.BooleanField(required=False, label="Remove the stored password")
+    from_email = forms.EmailField(required=False, label="Sender address (From)")
+    from_name = forms.CharField(required=False, max_length=100, initial="OWASP WafControl", label="Sender name")
+    test_to = forms.EmailField(required=False, label="Send a test email to")
+
+    def __init__(self, *args, **kwargs):
+        from wafinstaller.helper.mail import SECURITY_CHOICES
+        super().__init__(*args, **kwargs)
+        self.fields["security"].choices = SECURITY_CHOICES
+        self._apply_bootstrap()
+
+    def clean(self):
+        data = super().clean()
+        data["host"] = (data.get("host") or "").strip()
+        data["from_name"] = " ".join((data.get("from_name") or "").split())
+        if data["host"] and not data.get("from_email"):
+            self.add_error("from_email", "Required when an SMTP server is set.")
+        return data
+
+
+def _timezone_choices():
+    from zoneinfo import available_timezones
+    return [(z, z) for z in sorted(available_timezones()) if "/" in z or z == "UTC"]
+
+
+class ReportScheduleForm(_BootstrapFormMixin, forms.ModelForm):
+    MAX_RECIPIENTS = 50
+
+    timezone = forms.ChoiceField(label="Time zone")
+    first_run = forms.DateTimeField(
+        label="Send the first report at", required=False,
+        input_formats=["%Y-%m-%dT%H:%M"],
+        widget=forms.DateTimeInput(attrs={"type": "datetime-local"}, format="%Y-%m-%dT%H:%M"),
+        help_text="In the time zone above. Each report covers the period that ends when it is sent.")
+
+    class Meta:
+        model = ReportSchedule
+        fields = ["name", "recipients", "interval_value", "interval_unit", "timezone", "enabled"]
+        labels = {"interval_value": "Send every", "interval_unit": "Unit", "enabled": "Enabled"}
+        widgets = {"recipients": forms.Textarea(attrs={"rows": 3, "placeholder": "soc@example.com\nadmin@example.com"})}
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.fields["timezone"].choices = _timezone_choices()
+        self.fields["interval_value"].min_value = 1
+        self.fields["interval_value"].widget.attrs["min"] = 1
+        if self.instance.pk:
+            self.fields["first_run"].label = "Next report at"
+            self.fields["first_run"].help_text = "Change it to move the schedule; leave as is to keep it."
+            self.initial.setdefault("first_run", self.instance.next_run.astimezone(self._zone())
+                                    .replace(tzinfo=None, second=0, microsecond=0))
+        else:
+            self.fields["first_run"].required = True
+        self._apply_bootstrap()
+
+    def _zone(self):
+        from wafinstaller.reports.period import zone
+        return zone(self.data.get("timezone") if self.is_bound else self.instance.timezone)
+
+    def clean_recipients(self):
+        import re
+        from django.core.validators import validate_email
+        from django.core.exceptions import ValidationError
+        items = [r for r in re.split(r"[\s,;]+", self.cleaned_data.get("recipients") or "") if r]
+        if not items:
+            raise forms.ValidationError("Enter at least one email address.")
+        if len(items) > self.MAX_RECIPIENTS:
+            raise forms.ValidationError(f"At most {self.MAX_RECIPIENTS} recipients.")
+        bad = []
+        for item in items:
+            try:
+                validate_email(item)
+            except ValidationError:
+                bad.append(item)
+        if bad:
+            raise forms.ValidationError("Invalid email address: " + ", ".join(bad[:5]))
+        return "\n".join(dict.fromkeys(items))
+
+    def clean_interval_value(self):
+        value = self.cleaned_data["interval_value"]
+        if not 1 <= value <= 1000:
+            raise forms.ValidationError("Enter a number from 1 to 1000.")
+        return value
+
+    def clean(self):
+        data = super().clean()
+        first = data.get("first_run")
+        if first is not None:
+            # The entered wall-clock time is in the report's time zone.
+            first = first.replace(tzinfo=None, second=0, microsecond=0)
+            unchanged = (self.instance.pk and first == self.initial.get("first_run")
+                         and not {"interval_value", "interval_unit", "timezone"} & set(self.changed_data))
+            if not unchanged:
+                data["next_run"] = first.replace(tzinfo=self._zone())
+        return data
+
+    def save(self, commit=True):
+        obj = super().save(commit=False)
+        if self.cleaned_data.get("next_run"):
+            # A new time or interval re-anchors the schedule at that time.
+            obj.start_at = obj.next_run = self.cleaned_data["next_run"]
+        if commit:
+            obj.save()
+        return obj

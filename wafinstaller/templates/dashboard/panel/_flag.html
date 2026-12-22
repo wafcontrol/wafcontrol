@@ -1,0 +1,1 @@
+{% load static %}{% if code and code|length == 2 and code|lower != "xx" %}{% with "dashboard/images/flags/"|add:code|lower|add:".png" as path %}<img src="{% static path %}" width="20" height="15" alt="" class="country-flag" loading="lazy" onerror="this.remove()">{% endwith %}{% endif %}

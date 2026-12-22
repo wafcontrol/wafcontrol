@@ -3,6 +3,15 @@
 ## Unreleased
 
 ### Added
+- **Scheduled email reports (PDF)**: Reports page to create reports sent every N hours, days, weeks or months,
+  starting at a chosen time in a chosen time zone. Each report covers the period that just ended: totals, attacks
+  over time, status and severity, top IPs, countries, rules, hosts and URIs, and the latest serious attacks.
+  Send Now and Download PDF buttons; last result and error shown per report. Runs are computed from the first
+  scheduled time (month ends and DST do not drift); a late report is sent once and never twice for one period.
+  Celery beat checks every 5 minutes (`send_due_reports`).
+- **Mail settings** (Settings > Mail): SMTP server, port, STARTTLS/SSL, user, password and sender, with a test
+  email. The password is stored encrypted (Fernet, key derived from `SECRET_KEY`). New dependency:
+  `cryptography` (no known vulnerabilities).
 - **Attack request details**: each detected attack now stores the HTTP request that triggered it: method, protocol,
   User-Agent, all headers, cookies and the request body (from ModSecurity audit log sections B and C/I, serial or
   JSON format). Stored once per request (`AttackRequest`) and shared by all rules it triggered. A Method column was
@@ -11,6 +20,14 @@
 - Syslog attack events include the method and User-Agent (body and cookies are never forwarded).
 
 ### Fixed
+- UI: country flags were loaded from flagcdn.com, so they were broken on servers without direct internet access
+  (and the country name appeared twice where the image failed). They are now bundled as small PNGs
+  (`frontend/static/dashboard/images/flags`, from flag-icons, MIT) and no request leaves the panel.
+- UI: the attacks status filter offered "Detected", a status that is never stored, so it always showed 0 attacks.
+  It now lists Blocked / Critical / High / Medium / Low, and "Not blocked" (old `?status=Detected` links still work).
+  Statuses are shown with their own badge instead of "Detected" for everything not blocked.
+- UI: the top bar showed "Dashboard" on every page; it now names the current page. Attack tables keep time, IP,
+  country and rule on one line. Alerts no longer split their text and links into columns.
 - Attacks stopped being stored when saving the request details failed (e.g. a NUL byte in the body, rejected by
   PostgreSQL, or a missing migration): the error was swallowed and the whole attack dropped. Request details are now
   best effort, NUL bytes are stripped, store errors are logged, and when the tables are out of date the task logs
@@ -42,6 +59,18 @@
 - Apache installer did not run at all (stray quote, bash syntax error).
 
 ### Security
+- Django 6.1.4 (from 5.2.19). Fixes CVE-2026-124827 (high: server-side file write via GIS `RasterField`
+  assignment) and the other issues of the same release: CVE-2026-132092 (high: SQL injection in `range`/`in`
+  lookups), CVE-2026-115868 (moderate: XSS in `truncatechars_html`), CVE-2026-125673 (cache poisoning via dot
+  segments), CVE-2026-119642 and CVE-2026-127929 (admin changelist information leaks), CVE-2026-132809
+  (`OGRGeometry.wkb` buffer overflow). WafControl does not use the affected GIS, cache or template features, so
+  none was reachable in the panel; the upgrade removes the vulnerable version. asgiref 3.13.0 (required).
+  **Django 6.1 requires Python 3.12 or newer** (Debian 13, Ubuntu 24.04, or Python 3.12 installed next to the
+  system Python on Ubuntu 22.04).
+- Dependencies updated to versions without known vulnerabilities (176 advisories found by pip-audit against the
+  PyPI/OSV database): Django 5.2.19 (LTS), Pillow 13.0.0, aiohttp 3.14.5, tornado 6.6.1, gunicorn 27.0.1,
+  urllib3 2.8.0, requests 2.34.2, sqlparse 0.6.1, idna 3.20, certifi 2026.11.20, fonttools 4.65.0, plus the
+  aiohttp dependencies they need. Python 3.11 or newer is now required (Pillow 13 dropped 3.10).
 - Fixed stored XSS on the attacks pages: the attacker-controlled URI was placed inside a JavaScript template literal
   in the "Copy" buttons.
 - WAF bypass on protected sites: the dashboard exclusions (ids 1500010/1500011) were written into the global CRS
@@ -59,6 +88,8 @@
   `WAFC_NO_RELOAD=1` only validates the config (used by installers and image builds).
 
 ### Upgrade notes
+Reports and mail settings add a table: run `python manage.py makemigrations wafinstaller && python manage.py migrate`
+and `pip install -r requirements.txt` (new `cryptography`), then restart the panel and Celery (beat included).
 Run once on existing servers: `sudo bash scripts/panel_waf_exclusions.sh` (fixes 403 on panel saves and removes the
 global exclusions).
 New table and column: run `python manage.py makemigrations wafinstaller && python manage.py migrate`, then restart

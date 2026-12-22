@@ -1,0 +1,73 @@
+{% extends 'dashboard/main/main.html' %}
+{% block title %}{% if schedule %}Edit{% else %}New{% endif %} Report - Owasp Wafcontrol{% endblock %}
+{% block content %}
+    <div id="content-page" class="content-page">
+        <div class="container-fluid">
+            {% if not mail_configured %}
+                <div class="alert alert-warning">The mail sender is not configured yet:
+                    <a href="{% url 'wafinstaller:mail_settings' %}" class="alert-link">Settings &rsaquo; Mail</a>.
+                    The report can be saved now; it is emailed once mail is configured.</div>
+            {% endif %}
+            <div class="row">
+                <div class="col-lg-8">
+                    <div class="iq-card">
+                        <div class="iq-card-header">
+                            <div class="iq-header-title">
+                                <h4 class="card-title">{% if schedule %}Edit report: {{ schedule.name }}{% else %}New scheduled report{% endif %}</h4>
+                            </div>
+                        </div>
+                        <div class="iq-card-body">
+                            <form method="post" novalidate>
+                                {% csrf_token %}
+                                {% for field in form %}
+                                    {% if field.name == 'interval_value' %}
+                                        <div class="form-row">
+                                            <div class="col-md-4 form-group">
+                                                <label for="{{ field.id_for_label }}">{{ field.label }}</label>
+                                                {{ field }}
+                                                {% for error in field.errors %}<div class="text-danger small">{{ error }}</div>{% endfor %}
+                                            </div>
+                                    {% elif field.name == 'interval_unit' %}
+                                            <div class="col-md-8 form-group">
+                                                <label for="{{ field.id_for_label }}">{{ field.label }}</label>
+                                                {{ field }}
+                                            </div>
+                                        </div>
+                                    {% elif field.field.widget.input_type == 'checkbox' %}
+                                        <div class="form-check mb-3">
+                                            {{ field }}
+                                            <label class="form-check-label" for="{{ field.id_for_label }}">{{ field.label }}</label>
+                                        </div>
+                                    {% else %}
+                                        <div class="form-group">
+                                            <label for="{{ field.id_for_label }}">{{ field.label }}</label>
+                                            {{ field }}
+                                            {% if field.help_text %}<small class="form-text text-muted">{{ field.help_text }}</small>{% endif %}
+                                            {% for error in field.errors %}<div class="text-danger small">{{ error }}</div>{% endfor %}
+                                        </div>
+                                    {% endif %}
+                                {% endfor %}
+                                {% for error in form.non_field_errors %}<div class="alert alert-danger">{{ error }}</div>{% endfor %}
+                                <button type="submit" class="btn btn-primary">Save</button>
+                                <a href="{% url 'wafinstaller:reports' %}" class="btn btn-secondary">Cancel</a>
+                            </form>
+                        </div>
+                    </div>
+                </div>
+                <div class="col-lg-4">
+                    <div class="iq-card">
+                        <div class="iq-card-header"><div class="iq-header-title"><h4 class="card-title">How it works</h4></div></div>
+                        <div class="iq-card-body small">
+                            <p>The report is emailed as a PDF every <em>N</em> hours, days, weeks or months, starting at
+                                the first time you choose. Each report covers the period that just ended, e.g. a report
+                                every 7 days covers the last 7 days.</p>
+                            <p>If the panel was off when a report was due, it is sent once when the panel is back,
+                                and the schedule continues from there.</p>
+                            <p class="mb-0">Use <strong>Download PDF</strong> on the Reports page to preview a report.</p>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+{% endblock %}

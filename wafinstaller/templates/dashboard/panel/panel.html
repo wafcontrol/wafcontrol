@@ -380,25 +380,16 @@
                                     {% for attack in recent_attacks %}
                                         <tr class="{% if attack.status == 'Blocked' %}table-danger{% endif %}">
                                             <td><b>{{ attack.ip }}</b></td>
-                                            <td>{{ attack.timestamp|date:"Y-m-d H:i" }}</td>
+                                            <td class="text-nowrap">{{ attack.timestamp|date:"Y-m-d H:i" }}</td>
                                             <td title="{{ attack.message }}">{{ attack.message|truncatechars:50 }}</td>
                                             <td>
-                                                {% if attack.status == "Blocked" %}
-                                                    <span class="badge badge-danger">Blocked</span>
-                                                {% else %}
-                                                    <span class="badge badge-warning">Detected</span>
-                                                {% endif %}
+                                                {% include "dashboard/panel/_status_badge.html" with status=attack.status %}
                                             </td>
-                                            <td>
-                                                {% if attack.flag and attack.flag != "xx" %}
-                                                <img src="https://flagcdn.com/24x18/{{ attack.flag }}.png"
-                                                     onerror="this.style.display='none';"
-                                                     alt="{{ attack.country }}"
-                                                     style="vertical-align: middle; border-radius: 3px;">
-                                                {% endif %}
+                                            <td class="text-nowrap">
+                                                {% include "dashboard/panel/_flag.html" with code=attack.flag %}
                                                 {{ attack.country }}
                                             </td>
-                                            <td>{{ attack.rule_id }}</td>
+                                            <td class="text-nowrap">{{ attack.rule_id }}</td>
                                         </tr>
                                     {% empty %}
                                         <tr>

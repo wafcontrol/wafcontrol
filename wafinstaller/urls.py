@@ -12,7 +12,8 @@ from wafinstaller.views import (
     ServerConfListView, ServerConfReadView, ServerConfSaveView,
     UserListView, UserCreateView, UserEditView, UserDeleteView,
     SyslogConfigView, IpListListView, IpListCreateView, IpListEditView, IpListDeleteView,
-    IpListRefreshGeoView, AttackRequestView
+    IpListRefreshGeoView, AttackRequestView,
+    MailSettingsView, ReportListView, ReportFormView, ReportDeleteView, ReportSendNowView, ReportPdfView,
 )
 
 app_name = 'wafinstaller'
@@ -82,7 +83,16 @@ urlpatterns = [
     # Syslog
     path('dashboard/syslog/', SyslogConfigView.as_view(), name='syslog_config'),
 
+    # Scheduled email reports
+    path('dashboard/reports/', ReportListView.as_view(), name='reports'),
+    path('dashboard/reports/add/', ReportFormView.as_view(), name='report_add'),
+    path('dashboard/reports/<int:pk>/edit/', ReportFormView.as_view(), name='report_edit'),
+    path('dashboard/reports/<int:pk>/delete/', ReportDeleteView.as_view(), name='report_delete'),
+    path('dashboard/reports/<int:pk>/send/', ReportSendNowView.as_view(), name='report_send'),
+    path('dashboard/reports/<int:pk>/pdf/', ReportPdfView.as_view(), name='report_pdf'),
+
     # App config + Admin profile
     path("dashboard/settings/", AppSettingsView.as_view(), name="app_settings"),
+    path("dashboard/settings/mail/", MailSettingsView.as_view(), name="mail_settings"),
     path('dashboard/profile/', AdminProfileView.as_view(), name='admin_profile'),
 ]
