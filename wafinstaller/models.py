@@ -126,3 +126,48 @@ class IpList(models.Model):
     @property
     def entry_count(self):
         return sum(1 for line in self.entries.splitlines() if line.split("#", 1)[0].strip())
+
+
+class ReportSchedule(models.Model):
+    """A PDF attack report emailed every `interval` (e.g. every 7 days), covering that interval."""
+    UNIT_HOURS = "hours"
+    UNIT_DAYS = "days"
+    UNIT_WEEKS = "weeks"
+    UNIT_MONTHS = "months"
+    UNIT_CHOICES = [(UNIT_HOURS, "Hours"), (UNIT_DAYS, "Days"), (UNIT_WEEKS, "Weeks"), (UNIT_MONTHS, "Months")]
+
+    STATUS_NEVER = ""
+    STATUS_SENT = "sent"
+    STATUS_FAILED = "failed"
+
+    name = models.CharField(max_length=100, unique=True)
+    recipients = models.TextField(help_text="Email addresses, one per line or comma separated.")
+    interval_value = models.PositiveIntegerField(default=7)
+    interval_unit = models.CharField(max_length=8, choices=UNIT_CHOICES, default=UNIT_DAYS)
+    timezone = models.CharField(max_length=64, default="UTC")
+    enabled = models.BooleanField(default=True)
+    # Runs are start_at + k * interval (in `timezone`), so month ends and DST do not drift.
+    start_at = models.DateTimeField()
+    next_run = models.DateTimeField(db_index=True)
+    last_run = models.DateTimeField(null=True, blank=True)
+    last_status = models.CharField(max_length=8, blank=True, default=STATUS_NEVER)
+    last_error = models.TextField(blank=True, default="")
+    created_by = models.ForeignKey(User, null=True, blank=True, on_delete=models.SET_NULL, related_name="+")
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        ordering = ["name"]
+
+    def __str__(self):
+        return f"{self.name} (every {self.interval_label})"
+
+    @property
+    def recipient_list(self):
+        import re
+        return [r for r in re.split(r"[\s,;]+", self.recipients) if r]
+
+    @property
+    def interval_label(self):
+        unit = self.get_interval_unit_display().lower()
+        return f"{self.interval_value} {unit[:-1] if self.interval_value == 1 else unit}"

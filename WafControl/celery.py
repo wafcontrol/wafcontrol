@@ -30,6 +30,11 @@ app.conf.beat_schedule = {
         'task': 'wafinstaller.tasks.delete_old_attacks',
         'schedule': crontab(hour=3, minute=0),
     },
+    'send-due-reports-every-5-minutes': {
+        'task': 'wafinstaller.tasks.send_due_reports',
+        'schedule': crontab(minute='*/5'),
+        'options': {'expires': 270},
+    },
     'fetch-crs-versions-every-12h': {
         'task': 'wafinstaller.tasks.fetch_crs_versions_task',
         'schedule': crontab(minute=0, hour='*/12'),

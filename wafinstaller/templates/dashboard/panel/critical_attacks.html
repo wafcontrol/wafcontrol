@@ -67,12 +67,10 @@
                                        value="{{ request.GET.end_date }}">
                                 <select name="status" class="form-control mr-2">
                                     <option value="">All Status</option>
-                                    <option value="Blocked" {% if request.GET.status == 'Blocked' %}selected{% endif %}>
-                                        Blocked
-                                    </option>
-                                    <option value="Detected"
-                                            {% if request.GET.status == 'Detected' %}selected{% endif %}>Detected
-                                    </option>
+                                    {% for st in statuses %}
+                                        <option value="{{ st }}" {% if request.GET.status == st %}selected{% endif %}>{{ st }}</option>
+                                    {% endfor %}
+                                    <option value="Detected" {% if request.GET.status == 'Detected' %}selected{% endif %}>Not blocked</option>
                                 </select>
                                 <button type="submit" class="btn btn-primary">Filter</button>
                             </form>
@@ -102,18 +100,14 @@
                                         {% with idx=forloop.counter %}
                                             <tr class="{% if attack.status == 'Blocked' %}table-danger{% endif %}">
                                                 <td>{{ idx }}</td>
-                                                <td>{{ attack.timestamp|date:"Y-m-d H:i:s" }}</td>
+                                                <td class="text-nowrap">{{ attack.timestamp|date:"Y-m-d H:i:s" }}</td>
                                                 <td>{% if attack.request.method %}<span class="badge badge-dark">{{ attack.request.method }}</span>{% else %}-{% endif %}</td>
-                                                <td>{{ attack.ip }}</td>
-                                                <td>
-                                                    {% if attack.flag != 'xx' %}
-                                                        <img src="https://flagcdn.com/24x18/{{ attack.flag }}.png"
-                                                             alt="{{ attack.country }}" class="mr-1"
-                                                             style="vertical-align: middle; border-radius: 3px;">
-                                                    {% endif %}
+                                                <td class="text-nowrap">{{ attack.ip }}</td>
+                                                <td class="text-nowrap">
+                                                    {% include "dashboard/panel/_flag.html" with code=attack.flag %}
                                                     {{ attack.country }}
                                                 </td>
-                                                <td>{{ attack.rule_id }}</td>
+                                                <td class="text-nowrap">{{ attack.rule_id }}</td>
                                                 <td><span class="cell-truncate d-inline-block"
                                                           title="{{ attack.message }}">{{ attack.message }}</span></td>
                                                 <td><span class="cell-truncate d-inline-block"
@@ -184,11 +178,7 @@
                                                 <td><span class="cell-truncate d-inline-block"
                                                           title="{{ attack.referer }}">{{ attack.referer }}</span></td>
                                                 <td>
-                                                    {% if attack.status == "Blocked" %}
-                                                        <span class="badge badge-danger">Blocked</span>
-                                                    {% else %}
-                                                        <span class="badge badge-warning">Detected</span>
-                                                    {% endif %}
+                                                    {% include "dashboard/panel/_status_badge.html" with status=attack.status %}
                                                 </td>
                                                 <td>{{ attack.version }}</td>
                                             </tr>
