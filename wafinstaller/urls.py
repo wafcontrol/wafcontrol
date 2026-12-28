@@ -1,4 +1,4 @@
-from django.urls import path
+from django.urls import path, re_path
 
 from . import views
 from wafinstaller.views import (
@@ -15,10 +15,13 @@ from wafinstaller.views import (
     IpListRefreshGeoView, IpListRefreshFeedsView, GeoDatabaseView, AttackRequestView,
     MailSettingsView, ReportListView, ReportFormView, ReportDeleteView, ReportSendNowView, ReportPdfView,
 )
+from wafinstaller.sites.antibot_views import AntibotChallengeView
 from wafinstaller.sites.views import SiteDeleteView, SiteFormView, SiteListView, SiteQuickView, SiteHealthCheckView, SiteUnbanView, SiteTrafficView
 
 app_name = 'wafinstaller'
 urlpatterns = [
+    # Bot challenge of managed sites, reached only through nginx (see sites/antibot.py).
+    re_path(r'^__wafc_antibot/(?P<rest>[a-z.]*)$', AntibotChallengeView.as_view(), name='antibot'),
     path('', HomeRedirectView.as_view(), name='home'),
 
     # Auth

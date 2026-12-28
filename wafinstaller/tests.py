@@ -1137,3 +1137,148 @@ class ClientIpHeaderTests(TestCase):
         form = SiteForm(dict(SITE_FORM, client_ip_header="X-Forwarded-For", trusted_proxies=""))
         self.assertFalse(form.is_valid())
         self.assertIn("trusted_proxies", form.errors)
+
+
+class AntibotTests(_TempNginxMixin, TestCase):
+    """Bot challenge: pass cookie, proof-of-work, captcha, panel views, nginx config; HTTP/2."""
+
+    def setUp(self):
+        super().setUp()
+        self.site = Site.objects.create(name="bot", domains="bot.example.com", backends="http://127.0.0.1:8094",
+                                        antibot="javascript", antibot_difficulty=8, antibot_ttl=3600,
+                                        antibot_exempt_paths="/api/", antibot_exempt_ips="10.0.0.0/8")
+
+    def nginx_headers(self, ip="203.0.113.7", uri="/shop/?a=1&b=2", secret=None):
+        return {"HTTP_X_WAFC_SITE": "bot", "HTTP_X_WAFC_ANTIBOT": secret or self.site.antibot_secret,
+                "HTTP_X_WAFC_CLIENT_IP": ip, "HTTP_X_WAFC_URI": uri, "HTTP_X_FORWARDED_PROTO": "https"}
+
+    @staticmethod
+    def solve(token, bits):
+        import hashlib
+        from wafinstaller.sites.antibot import leading_zero_bits
+        n = 0
+        while leading_zero_bits(hashlib.sha256(f"{token}:{n}".encode()).digest()) < bits:
+            n += 1
+        return str(n)
+
+    def test_secret_created_on_save(self):
+        self.assertRegex(self.site.antibot_secret, r"^[0-9a-f]{64}$")
+
+    def test_pass_matches_nginx_secure_link(self):
+        import base64
+        import hashlib
+        from wafinstaller.sites.antibot import AntibotPass
+        value = AntibotPass.make("s3cret", "198.51.100.1", 2000000000)
+        expected = base64.urlsafe_b64encode(hashlib.md5(b"2000000000198.51.100.1 s3cret").digest()).decode().rstrip("=")
+        self.assertEqual(value, expected)
+        self.assertTrue(AntibotPass.is_valid("s3cret", "198.51.100.1", value, "2000000000"))
+        self.assertFalse(AntibotPass.is_valid("s3cret", "198.51.100.2", value, "2000000000"))
+        self.assertFalse(AntibotPass.is_valid("s3cret", "198.51.100.1", value, "1000"))
+        self.assertEqual(AntibotPass.nginx_expression("s3cret"), '"$secure_link_expires$remote_addr s3cret"')
+
+    def test_proof_of_work(self):
+        from wafinstaller.sites.antibot import ProofOfWork, Visitor
+        visitor = Visitor(self.site, "203.0.113.7", "/", True)
+        data = ProofOfWork().issue(visitor)
+        self.assertEqual(data["bits"], 8)
+        answer = self.solve(data["token"], 8)
+        self.assertTrue(ProofOfWork().verify(visitor, data["token"], answer))
+        self.assertFalse(ProofOfWork().verify(Visitor(self.site, "203.0.113.8", "/", True), data["token"], answer))
+        self.assertFalse(ProofOfWork().verify(visitor, data["token"] + "x", answer))
+        self.assertFalse(ProofOfWork().verify(visitor, data["token"], "abc"))
+
+    def test_captcha(self):
+        from wafinstaller.sites.antibot import ImageCaptcha, Visitor
+        self.site.antibot = "captcha"
+        visitor = Visitor(self.site, "203.0.113.7", "/", True)
+        token = ImageCaptcha().issue(visitor)["token"]
+        answer = ImageCaptcha()._open(visitor, token)["a"]
+        self.assertTrue(ImageCaptcha().verify(visitor, token, answer.lower()))
+        self.assertFalse(ImageCaptcha().verify(visitor, token, "WRONG"))
+        self.assertFalse(ImageCaptcha().verify(Visitor(self.site, "203.0.113.9", "/", True), token, answer))
+        self.assertNotIn(answer, token)  # encrypted, not just signed
+        self.assertTrue(ImageCaptcha().image(visitor, token).startswith(b"\x89PNG"))
+
+    def test_views_need_nginx_secret(self):
+        url = "/__wafc_antibot/challenge"
+        self.assertEqual(self.client.get(url).status_code, 404)
+        self.assertEqual(self.client.get(url, **self.nginx_headers(secret="0" * 64)).status_code, 404)
+        page = self.client.get(url, **self.nginx_headers())
+        self.assertEqual(page.status_code, 200)
+        self.assertContains(page, "Checking your browser")
+        self.assertIn("no-store", page["Cache-Control"])
+
+    def test_solving_sets_the_pass_and_returns(self):
+        from wafinstaller.sites.antibot import AntibotPass
+        page = self.client.get("/__wafc_antibot/challenge", **self.nginx_headers())
+        token, bits = page.context["data"]["token"], page.context["data"]["bits"]
+        self.assertEqual(page.context["next"], "/shop/?a=1&b=2")
+        resp = self.client.post("/__wafc_antibot/verify", {"token": token, "answer": self.solve(token, bits),
+                                                           "next": "/shop/?a=1&b=2"}, **self.nginx_headers())
+        self.assertEqual(resp.status_code, 303)
+        self.assertEqual(resp["Location"], "/shop/?a=1&b=2")
+        value, expires = resp.cookies["wafc_ab"].value, resp.cookies["wafc_ab_exp"].value
+        self.assertTrue(resp.cookies["wafc_ab"]["httponly"] and resp.cookies["wafc_ab"]["secure"])
+        self.assertTrue(AntibotPass.is_valid(self.site.antibot_secret, "203.0.113.7", value, expires))
+        bad = self.client.post("/__wafc_antibot/verify", {"token": token, "answer": "1", "next": "/"},
+                               **self.nginx_headers())
+        self.assertEqual(bad.status_code, 403)
+
+    def test_next_stays_on_the_site(self):
+        from wafinstaller.sites.antibot import safe_next
+        for bad in ("//evil.example/", "https://evil.example/", "/\\evil.example", "/__wafc_antibot/verify", "", None):
+            self.assertEqual(safe_next(bad), "/")
+        self.assertEqual(safe_next("/a?b=1"), "/a?b=1")
+
+    def test_render(self):
+        conf = NginxSiteRenderer().render(self.site, [])
+        secret = self.site.antibot_secret
+        for expected in [
+            "secure_link $cookie_wafc_ab,$cookie_wafc_ab_exp;",
+            f'secure_link_md5 "$secure_link_expires$remote_addr {secret}";',
+            "if ($wafc_site_bot_ab) { rewrite ^ /__wafc_antibot/challenge last; }",
+            "location ^~ /__wafc_antibot/ {", f"proxy_set_header X-WafC-Antibot {secret};",
+            "proxy_set_header X-WafC-Client-IP $remote_addr;", '"~^/api/" 0;', "geo $wafc_site_bot_ab_ip {",
+            "10.0.0.0/8 1;", 'map "$wafc_site_bot_ab_scope:$wafc_site_bot_ab_ip:$secure_link" $wafc_site_bot_ab {',
+            '"~^1:0:(0)?$" 1;', "default 1;",
+        ]:
+            self.assertIn(expected, conf)
+        self.site.antibot_paths = "/login"
+        conf = NginxSiteRenderer().render(self.site, [])
+        self.assertIn('"~^/login" 1;', conf)
+        self.assertIn("default 0;", conf.split("ab_scope {")[1].split("}")[0])
+        self.site.antibot = ""
+        self.assertNotIn("secure_link", NginxSiteRenderer().render(self.site, []))
+
+    def test_bad_secret_never_rendered(self):
+        from wafinstaller.sites.renderer import SiteRenderError
+        self.site.antibot_secret = 'x"; return 200; #'
+        with self.assertRaises(SiteRenderError):
+            NginxSiteRenderer().render(self.site, [])
+
+    def test_form(self):
+        form = SiteForm(data=dict(SITE_FORM, antibot="javascript", antibot_difficulty="30",
+                                  antibot_exempt_paths="api/", antibot_exempt_ips="not-an-ip"))
+        self.assertFalse(form.is_valid())
+        for field in ("antibot_difficulty", "antibot_exempt_paths", "antibot_exempt_ips"):
+            self.assertIn(field, form.errors)
+        form = SiteForm(data=dict(SITE_FORM, name="bot2", domains="bot2.example.com", antibot="captcha",
+                                  antibot_exempt_paths="/api/\n/hooks/"))
+        self.assertTrue(form.is_valid(), form.errors)
+        self.assertEqual(form.cleaned_data["antibot_difficulty"], 16)
+
+    def test_http2(self):
+        from wafinstaller.sites import renderer
+        self.site.antibot = ""
+        self.site.tls_mode, self.site.http2 = Site.TLS_SELFSIGNED, True
+        with mock.patch.object(renderer, "nginx_version", return_value=(1, 24, 0)):
+            conf = NginxSiteRenderer().render(self.site, [])
+        self.assertIn("listen 443 ssl http2;", conf)
+        self.assertIn("listen 80;", conf)
+        self.assertNotIn("http2 on;", conf)
+        with mock.patch.object(renderer, "nginx_version", return_value=(1, 26, 3)):
+            conf = NginxSiteRenderer().render(self.site, [])
+        self.assertIn("listen 443 ssl;", conf)
+        self.assertIn("http2 on;", conf)
+        self.site.http2 = False
+        self.assertNotIn("http2", NginxSiteRenderer().render(self.site, []))

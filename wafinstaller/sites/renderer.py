@@ -4,7 +4,10 @@ Every value rendered here was validated by `validators` (the form runs them); th
 renderer re-checks the few that would be dangerous if a bad value reached it anyway.
 """
 import dataclasses
-from typing import Iterable, List
+import re
+import subprocess
+from functools import lru_cache
+from typing import Iterable, List, Tuple
 from urllib.parse import urlsplit
 
 from wafinstaller.helper.ip_lists import NginxIpListWriter
@@ -16,6 +19,21 @@ MARKER = "# Managed by OWASP WafControl - site"
 CUSTOM_BEGIN = "# BEGIN custom (from the site's Advanced tab)"
 CUSTOM_END = "# END custom"
 INDENT = "    "
+
+
+@lru_cache(maxsize=1)
+def nginx_version() -> Tuple[int, ...]:
+    """Installed nginx version, e.g. (1, 24, 0); (0,) when nginx is missing."""
+    try:
+        out = subprocess.run(["nginx", "-v"], capture_output=True, text=True, timeout=10)
+    except (OSError, subprocess.SubprocessError):
+        return (0,)
+    match = re.search(r"nginx/(\d+)\.(\d+)\.(\d+)", out.stderr + out.stdout)
+    return tuple(int(x) for x in match.groups()) if match else (0,)
+
+
+def nginx_has_http2_directive() -> bool:
+    return nginx_version() >= (1, 25, 1)
 
 
 class SiteRenderError(Exception):
@@ -69,10 +87,10 @@ class NginxSiteRenderer(SiteRenderer):
             else:
                 lines += [*self._waf(site), redirect]
             out += [""] + self._block("server", lines)
-            listens = self._listens(site.https_ports, ssl=True)
+            listens = self._listens(site.https_ports, ssl=True, http2=site.http2)
             serves_acme = False
         elif tls:
-            listens = self._listens(site.http_ports) + self._listens(site.https_ports, ssl=True)
+            listens = self._listens(site.http_ports) + self._listens(site.https_ports, ssl=True, http2=site.http2)
             serves_acme = acme
         else:
             listens = self._listens(site.http_ports)
@@ -82,6 +100,8 @@ class NginxSiteRenderer(SiteRenderer):
         if tls:
             cert, key = self.certificate_paths(site)
             body += [f"ssl_certificate {cert};", f"ssl_certificate_key {key};", *self._tls(site)]
+            if site.http2 and nginx_has_http2_directive():
+                body.append("http2 on;")
         body += ["", f"access_log {SiteAssets.log_path(site)} wafc_site_{ident};"]
         if site.hide_server_version:
             body.append("server_tokens off;")
@@ -93,7 +113,7 @@ class NginxSiteRenderer(SiteRenderer):
         if access:
             body += [""] + access
         for part in (self._limits(site, ident), self._headers(site, tls), self._cors(site, ident),
-                     self._mtls_check(site, ident)):
+                     self._mtls_check(site, ident), [] if bootstrap else self._antibot(site, ident)):
             if part:
                 body += [""] + part
         body += ["", f"client_max_body_size {site.max_body_mb}m;"]
@@ -144,8 +164,10 @@ class NginxSiteRenderer(SiteRenderer):
         return "" if site.https_port == 443 else f":{site.https_port}"
 
     @staticmethod
-    def _listens(ports, ssl: bool = False) -> List[str]:
-        return [f"listen {port}{' ssl' if ssl else ''};" for port in ports]
+    def _listens(ports, ssl: bool = False, http2: bool = False) -> List[str]:
+        """Before nginx 1.25.1 HTTP/2 is a `listen` option; later it is the `http2 on;` directive."""
+        flag = " http2" if ssl and http2 and not nginx_has_http2_directive() else ""
+        return [f"listen {port}{' ssl' if ssl else ''}{flag};" for port in ports]
 
     # The balancing directive must come before `keepalive` in the upstream block.
     LB_DIRECTIVES = {
@@ -250,6 +272,28 @@ class NginxSiteRenderer(SiteRenderer):
         if site.mtls and site.mtls_path:
             lines += self._block(f"map $uri $wafc_site_{ident}_mtls", [
                 f'"~{validators.path_regex(site.mtls_path)}" 1;', "default 0;"])
+        if site.antibot_enabled:
+            lines += self._antibot_maps(site, ident)
+        return lines
+
+    @staticmethod
+    def _antibot_maps(site, ident: str) -> List[str]:
+        """$wafc_site_<id>_ab is 1 when the request must see the bot challenge."""
+        protected = [validators.validate_url_path(p, "Challenge path") for p in validators.text_lines(site.antibot_paths)]
+        exempt = [validators.validate_url_path(p, "Exempt path") for p in validators.text_lines(site.antibot_exempt_paths)]
+        scope = ['"~^/__wafc_" 0;', '"~^/\\.well-known/" 0;', '"/robots.txt" 0;', '"/favicon.ico" 0;']
+        scope += [f'"~{validators.path_regex(p)}" 0;' for p in exempt]
+        scope += [f'"~{validators.path_regex(p)}" 1;' for p in protected]
+        scope.append(f"default {0 if protected else 1};")
+        lines = NginxSiteRenderer._block(f"map $uri $wafc_site_{ident}_ab_scope", scope)
+        nets = validators.parse_networks(site.antibot_exempt_ips, "Exempt IPs")
+        ip_var = "0"
+        if nets:
+            ip_var = f"$wafc_site_{ident}_ab_ip"
+            lines += NginxSiteRenderer._block(f"geo {ip_var}", ["default 0;"] + [f"{n} 1;" for n in nets])
+        # $secure_link: "1" valid pass, "0" expired, "" missing or wrong.
+        lines += NginxSiteRenderer._block(f'map "$wafc_site_{ident}_ab_scope:{ip_var}:$secure_link" $wafc_site_{ident}_ab', [
+            '"~^1:0:(0)?$" 1;', "default 0;"])
         return lines
 
     # ---------- server-level parts ----------
@@ -343,6 +387,33 @@ class NginxSiteRenderer(SiteRenderer):
         return [f"# Client certificate required under {site.mtls_path}",
                 f'set $wafc_mtls "$wafc_site_{ident}_mtls:$ssl_client_verify";',
                 'if ($wafc_mtls ~ "^1:(?!SUCCESS$)") { return 403; }']
+
+    def _antibot(self, site, ident: str) -> List[str]:
+        if not site.antibot_enabled:
+            return []
+        from django.conf import settings
+        from wafinstaller.sites.antibot import AntibotPass, PREFIX
+        secret = site.antibot_secret
+        hosts = [h for h in settings.ALLOWED_HOSTS if h and h != "*" and not h.startswith(".")]
+        lines = [f"# Bot challenge ({site.get_antibot_display().split(' (')[0]}): the pass cookie is checked here",
+                 "secure_link $cookie_wafc_ab,$cookie_wafc_ab_exp;",
+                 f"secure_link_md5 {AntibotPass.nginx_expression(secret)};",
+                 f"if ($wafc_site_{ident}_ab) {{ rewrite ^ {PREFIX}challenge last; }}", ""]
+        lines += self._block(f"location ^~ {PREFIX}", [
+            f"proxy_pass {settings.WAFCONTROL_ANTIBOT_UPSTREAM};",
+            f"proxy_set_header Host {hosts[0] if hosts else 'localhost'};",
+            f"proxy_set_header X-WafC-Site {site.name};",
+            f"proxy_set_header X-WafC-Antibot {secret};",
+            "proxy_set_header X-WafC-Client-IP $remote_addr;",
+            "proxy_set_header X-WafC-URI $request_uri;",
+            "proxy_set_header X-Forwarded-Proto $scheme;",
+            'proxy_set_header X-Forwarded-For "";',
+            'proxy_set_header X-Forwarded-Host "";',  # the panel may trust it (USE_X_FORWARDED_HOST)
+            'proxy_set_header Cookie "";',
+            "proxy_hide_header Server;",
+            "client_max_body_size 16k;",
+        ])
+        return lines
 
     def _error_pages(self, site) -> List[str]:
         if not site.error_pages:
@@ -447,6 +518,8 @@ class NginxSiteRenderer(SiteRenderer):
                 validators.validate_ca_pem(site.mtls_ca)
                 if site.mtls_path:
                     validators.validate_url_path(site.mtls_path, "Client certificate path")
+            if site.antibot:
+                validators.validate_antibot(site)
             if site.hsts and site.hsts not in dict(site.HSTS_CHOICES):
                 raise validators.ValidationError("Unknown HSTS value.")
             for value, choices in ((site.frame_options, site.FRAME_CHOICES), (site.referrer_policy, site.REFERRER_CHOICES)):

@@ -66,6 +66,7 @@ See [CHANGELOG.md](./CHANGELOG.md) for what changed and any extra steps for each
   - **Security headers and TLS**: HSTS, CSP, X-Frame-Options and more, TLS profile, self-signed certificates, client certificates (mTLS).  
   - **Error pages, robots.txt, security.txt, CORS**: branded error pages show a request ID you can search in Attacks.  
   - **Traffic per site**: requests, status codes, blocked requests, response time, top IPs and paths.  
+  - **Bot challenge**: a JavaScript check or a captcha before the site opens, checked by nginx itself (no njs or Lua). HTTP/2 per site.  
   - **HTTPS with Let's Encrypt**: the panel requests the certificate when you apply and renews it automatically. Your own certificate files are supported too.  
   - Preview the generated file and the changes before applying. Every change is tested with `nginx -t`; a failed test changes nothing.  
   - Hand-written config files keep working and stay editable in the Nginx Config editor.

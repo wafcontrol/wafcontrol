@@ -327,6 +327,23 @@ class Site(models.Model):
     mtls_ca = models.TextField(blank=True, default="")             # PEM of the CA that signs client certs
     mtls_path = models.CharField(max_length=255, blank=True, default="")  # empty: the whole site
 
+    http2 = models.BooleanField(default=False)  # on the SSL ports
+
+    # ---- Bot challenge (antibot)
+    ANTIBOT_OFF, ANTIBOT_JS, ANTIBOT_CAPTCHA = "", "javascript", "captcha"
+    ANTIBOT_CHOICES = [
+        (ANTIBOT_OFF, "Off"),
+        (ANTIBOT_JS, "JavaScript check (automatic, a second or two)"),
+        (ANTIBOT_CAPTCHA, "Captcha (the visitor types the characters of an image)"),
+    ]
+    antibot = models.CharField(max_length=12, choices=ANTIBOT_CHOICES, blank=True, default=ANTIBOT_OFF)
+    antibot_difficulty = models.PositiveSmallIntegerField(default=16)   # proof-of-work bits
+    antibot_ttl = models.PositiveIntegerField(default=86400)             # seconds a passed check lasts
+    antibot_paths = models.TextField(blank=True, default="")             # empty: the whole site
+    antibot_exempt_paths = models.TextField(blank=True, default="")
+    antibot_exempt_ips = models.TextField(blank=True, default="")
+    antibot_secret = models.CharField(max_length=64, blank=True, default="")
+
     applied_hash = models.CharField(max_length=64, blank=True, default="")
     applied_at = models.DateTimeField(null=True, blank=True)
     created_at = models.DateTimeField(auto_now_add=True)
@@ -351,6 +368,18 @@ class Site(models.Model):
     def backend_list(self):
         """Backend URLs, without their options."""
         return [line.split()[0] for line in self.backends.splitlines() if line.strip()]
+
+    def save(self, *args, **kwargs):
+        if self.antibot and not self.antibot_secret:
+            import secrets
+            self.antibot_secret = secrets.token_hex(32)
+            if kwargs.get("update_fields") is not None:
+                kwargs["update_fields"] = list(kwargs["update_fields"]) + ["antibot_secret"]
+        super().save(*args, **kwargs)
+
+    @property
+    def antibot_enabled(self):
+        return bool(self.antibot) and self.site_type != self.TYPE_REDIRECT
 
     @property
     def health_enabled(self):

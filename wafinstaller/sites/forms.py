@@ -27,7 +27,9 @@ class SiteForm(forms.ModelForm):
             "hide_server_version", "tls_profile",
             "error_pages", "error_contact", "robots_txt", "security_txt",
             "cors_origins", "cors_methods", "cors_headers", "cors_credentials",
-            "mtls", "mtls_ca", "mtls_path",
+            "mtls", "mtls_ca", "mtls_path", "http2",
+            "antibot", "antibot_difficulty", "antibot_ttl", "antibot_paths", "antibot_exempt_paths",
+            "antibot_exempt_ips",
         ]
         labels = {
             "site_type": "Site type", "enabled": "Enabled",
@@ -60,6 +62,13 @@ class SiteForm(forms.ModelForm):
             "cors_credentials": "Allow credentials (cookies)",
             "mtls": "Require a client certificate (mTLS)", "mtls_ca": "CA certificate (PEM)",
             "mtls_path": "Only for this path",
+            "http2": "Use HTTP/2 on the SSL ports",
+            "antibot": "Bot challenge",
+            "antibot_difficulty": "Difficulty",
+            "antibot_ttl": "A passed check lasts (seconds)",
+            "antibot_paths": "Only for these paths",
+            "antibot_exempt_paths": "Never for these paths",
+            "antibot_exempt_ips": "Never for these IPs",
         }
         help_texts = {
             "name": "Used in the config file name (wafc-site-&lt;name&gt;.conf). Lowercase letters, digits and '-'.",
@@ -100,6 +109,15 @@ class SiteForm(forms.ModelForm):
                             "or <code>*</code> for any. Empty = CORS off.",
             "mtls_ca": "Only browsers or clients with a certificate signed by this CA get in.",
             "mtls_path": "E.g. <code>/admin</code>. Empty = the whole site.",
+            "http2": "Faster pages over one connection. Plain HTTP ports stay HTTP/1.1.",
+            "antibot": "Visitors pass a check once before they reach the site; bots and scripts without a browser "
+                       "stop there. Search engines are stopped too, so exempt public paths if you need them indexed.",
+            "antibot_difficulty": "JavaScript check: 16 takes well under a second on a phone; each +1 doubles the work.",
+            "antibot_ttl": "86400 = one day. The pass is tied to the visitor's IP.",
+            "antibot_paths": "One per line, e.g. <code>/login</code>. Empty = the whole site.",
+            "antibot_exempt_paths": "One per line, e.g. <code>/api/</code> or <code>/webhooks/</code> for "
+                                    "clients that are not browsers.",
+            "antibot_exempt_ips": "IPs or CIDR ranges, e.g. your office or monitoring.",
             "custom_snippet": "Optional. Placed inside the <code>server { }</code> block. "
                               "<code>include</code>, <code>load_module</code> and Lua/Perl/JS directives are not allowed.",
         }
@@ -124,6 +142,11 @@ class SiteForm(forms.ModelForm):
                                                   "placeholder": "https://app.example.com"}),
             "mtls_ca": forms.Textarea(attrs={"rows": 4, "spellcheck": "false", "style": "font-family: monospace;",
                                              "placeholder": "-----BEGIN CERTIFICATE-----"}),
+            "antibot_paths": forms.Textarea(attrs={"rows": 2, "spellcheck": "false", "style": "font-family: monospace;",
+                                                   "placeholder": "/login"}),
+            "antibot_exempt_paths": forms.Textarea(attrs={"rows": 2, "spellcheck": "false", "style": "font-family: monospace;",
+                                                          "placeholder": "/api/"}),
+            "antibot_exempt_ips": forms.Textarea(attrs={"rows": 2, "spellcheck": "false", "style": "font-family: monospace;"}),
             "trusted_proxies": forms.Textarea(attrs={"rows": 3, "spellcheck": "false", "style": "font-family: monospace;",
                                                      "placeholder": "10.0.0.0/8\n192.0.2.10"}),
         }
@@ -160,6 +183,9 @@ class SiteForm(forms.ModelForm):
             else:
                 field.widget.attrs["class"] = "form-control"
         self.fields["listen_ports"].initial = self.instance.listen_ports_text  # "80" for a new site
+        if not self.instance.pk:
+            self.fields["http2"].initial = True
+        self.fields["antibot"].required = False
         if self.instance.pk:
             # The name is the config file name: keep it stable.
             self.fields["name"].disabled = True
@@ -233,10 +259,12 @@ class SiteForm(forms.ModelForm):
         self._clean_client_ip(data)
         self._clean_health(data)
         self._clean_protection(data)
+        self._clean_antibot(data)
         return data
 
     NUMBER_LIMITS = {"rate_limit": (0, 100000), "rate_burst": (0, 100000), "conn_limit": (0, 100000),
-                     "bb_threshold": (1, 100000), "bb_period": (1, 86400), "bb_ban_time": (60, 31536000)}
+                     "bb_threshold": (1, 100000), "bb_period": (1, 86400), "bb_ban_time": (60, 31536000),
+                     "antibot_difficulty": (8, 24), "antibot_ttl": (300, 30 * 86400)}
 
     def _clean_protection(self, data):
         data["tls_profile"] = data.get("tls_profile") or "intermediate"
@@ -263,15 +291,25 @@ class SiteForm(forms.ModelForm):
             self.add_error("cors_credentials", "Browsers refuse credentials with origin '*': list the origins.")
         tls = data.get("tls_mode") not in (None, "", Site.TLS_NONE)
         if data.get("hsts") and not tls:
-            self.add_error("hsts", "HSTS needs HTTPS: choose a certificate in section 3.")
+            self.add_error("hsts", "HSTS needs HTTPS: choose a certificate under General, Ports and HTTPS.")
         if data.get("mtls"):
             if not tls:
-                self.add_error("mtls", "Client certificates need HTTPS: choose a certificate in section 3.")
+                self.add_error("mtls", "Client certificates need HTTPS: choose a certificate under General, Ports and HTTPS.")
             self._field("mtls_ca", validators.validate_ca_pem, required="Paste the CA certificate (PEM).")
             self._field("mtls_path", lambda v: validators.validate_url_path(v, "Path") if v else "")
             if tls and not data.get("mtls_path") and self.instance.http_ports and not data.get("force_https"):
                 self.add_error("mtls", "Visitors on plain HTTP would skip the certificate check: tick "
                                        "'Redirect HTTP to HTTPS' or keep only SSL ports.")
+
+    def _clean_antibot(self, data):
+        data["antibot"] = data.get("antibot") or ""
+        self._field("antibot_paths", lambda v: "\n".join(
+            validators.validate_url_path(p, "Path") for p in validators.text_lines(v)))
+        self._field("antibot_exempt_paths", lambda v: "\n".join(
+            validators.validate_url_path(p, "Path") for p in validators.text_lines(v)))
+        self._field("antibot_exempt_ips", lambda v: "\n".join(validators.parse_networks(v, "Never for these IPs")))
+        if data["antibot"] and data.get("site_type") == Site.TYPE_REDIRECT:
+            self.add_error("antibot", "A redirect site has nothing to protect.")
 
     HEALTH_LIMITS = {"health_interval": (5, 3600), "health_timeout": (1, 60),
                      "health_fails": (1, 20), "health_passes": (1, 20)}

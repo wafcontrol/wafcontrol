@@ -171,6 +171,7 @@
                                 </div>
                                 <div data-tls>
                                     {% include 'dashboard/panel/_site_field.html' with field=form.force_https %}
+                                    {% include 'dashboard/panel/_site_field.html' with field=form.http2 %}
                                 </div>
                             </div>
                         </div>
@@ -245,6 +246,25 @@
                                             <p class="small text-muted">No IP is banned.</p>
                                         {% endif %}
                                     {% endif %}
+                                </div>
+                            </div>
+                        </div>
+
+                        <div class="iq-card" id="antibot">
+                            <div class="iq-card-header"><div class="iq-header-title"><h4 class="card-title">Bot challenge</h4></div></div>
+                            <div class="iq-card-body">
+                                {% include 'dashboard/panel/_site_field.html' with field=form.antibot %}
+                                <div id="antibot-options">
+                                    <div class="row">
+                                        <div class="col-md-6" id="antibot-difficulty">{% include 'dashboard/panel/_site_field.html' with field=form.antibot_difficulty %}</div>
+                                        <div class="col-md-6">{% include 'dashboard/panel/_site_field.html' with field=form.antibot_ttl %}</div>
+                                    </div>
+                                    {% include 'dashboard/panel/_site_field.html' with field=form.antibot_paths %}
+                                    {% include 'dashboard/panel/_site_field.html' with field=form.antibot_exempt_paths %}
+                                    {% include 'dashboard/panel/_site_field.html' with field=form.antibot_exempt_ips %}
+                                    <p class="small text-muted mb-0">The challenge page is served by this panel through nginx at
+                                        <code>/__wafc_antibot/</code>. <code>robots.txt</code>, <code>/.well-known/</code> and
+                                        <code>/favicon.ico</code> are never challenged.</p>
                                 </div>
                             </div>
                         </div>
@@ -412,7 +432,7 @@
             var panes = Array.prototype.slice.call(document.querySelectorAll('.site-pane'));
             if (!links.length) { return; }
             var names = links.map(function (a) { return a.getAttribute('data-tab'); });
-            var ANCHORS = {limits: 'protection', health: 'general', headers: 'security', pages: 'pages'};
+            var ANCHORS = {limits: 'protection', antibot: 'protection', health: 'general', headers: 'security', pages: 'pages'};
             var current = names[0];
             function show(name, scroll) {
                 current = name;
@@ -461,7 +481,7 @@
                                        document.querySelectorAll('input[name="ip_lists"]:checked').length > 0,
                                        val('id_client_ip_header'),
                                        (parseInt(val('id_rate_limit'), 10) || 0) > 0 || (parseInt(val('id_conn_limit'), 10) || 0) > 0 || val('id_rate_rules'),
-                                       val('id_bad_behavior')]),
+                                       val('id_bad_behavior'), val('id_antibot')]),
                     security: count([val('id_hsts'), val('id_frame_options'), val('id_nosniff'), val('id_referrer_policy'),
                                      val('id_csp'), val('id_permissions_policy'), val('id_mtls')]),
                     pages: count([val('id_error_pages'), val('id_robots_txt'), val('id_security_txt'), val('id_cors_origins')]),
@@ -527,6 +547,8 @@
             toggle('id_mtls', 'mtls-options', checked);
             toggle('id_error_pages', 'error-options', checked);
             toggle('id_cors_origins', 'cors-options', function (el) { return el.value.trim() !== ''; });
+            toggle('id_antibot', 'antibot-options', function (el) { return el.value !== ''; });
+            toggle('id_antibot', 'antibot-difficulty', function (el) { return el.value === 'javascript'; });
         })();
         (function () {
             var mode = document.getElementById('id_health_check');

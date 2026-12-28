@@ -638,3 +638,21 @@ def validate_ca_pem(value: str) -> str:
     if "PRIVATE KEY" in value:
         raise ValidationError("Paste only the certificate, never a private key.")
     return value
+
+
+def validate_antibot(site) -> None:
+    """Values of the bot challenge; the secret goes into nginx files, so it must be plain hex."""
+    from wafinstaller.sites.antibot import MAX_DIFFICULTY, MAX_TTL, MIN_DIFFICULTY, MIN_TTL
+    if site.antibot not in dict(site.ANTIBOT_CHOICES):
+        raise ValidationError("Unknown bot challenge type.")
+    if not re.fullmatch(r"[0-9a-f]{32,64}", site.antibot_secret or ""):
+        raise ValidationError("The bot challenge secret is missing: save the site again.")
+    if not MIN_DIFFICULTY <= site.antibot_difficulty <= MAX_DIFFICULTY:
+        raise ValidationError(f"Difficulty must be between {MIN_DIFFICULTY} and {MAX_DIFFICULTY}.")
+    if not MIN_TTL <= site.antibot_ttl <= MAX_TTL:
+        raise ValidationError("A passed check must last between 5 minutes and 30 days.")
+    for p in text_lines(site.antibot_paths):
+        validate_url_path(p, "Challenge path")
+    for p in text_lines(site.antibot_exempt_paths):
+        validate_url_path(p, "Exempt path")
+    parse_networks(site.antibot_exempt_ips, "Exempt IPs")

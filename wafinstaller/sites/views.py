@@ -119,6 +119,8 @@ class SiteListView(SiteMixin, View):
             features.append(("Lists", ", ".join(l.name for l in site.ip_lists.all())))
         if site.rate_limit or site.conn_limit or site.rate_rules.strip():
             features.append(("Rate limit", "Requests are limited per IP"))
+        if site.antibot_enabled:
+            features.append(("Bot check", site.get_antibot_display().split(" (")[0]))
         if site.bad_behavior:
             features.append(("Auto ban", "IPs causing many errors are banned"))
         if site.health_enabled:

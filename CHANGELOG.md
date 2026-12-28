@@ -42,6 +42,15 @@
   - The lists page shows which managed sites use each list and the feed status, and can be filtered.
   - Check an IP: an address's country, the lists that contain it and, for each managed site, whether it is
     allowed or which list blocks it.
+  - Bot challenge per site (Protection tab): a JavaScript proof-of-work check (automatic, under a second
+    at the default difficulty) or an image captcha before the site opens. Works with stock nginx (no njs or
+    Lua): the pass is a cookie tied to the visitor's IP and an expiry, checked by nginx's `secure_link`
+    module; the page is served by the panel at `/__wafc_antibot/`. Options: the whole site or some paths,
+    exempt paths (APIs, webhooks) and exempt IPs, difficulty, how long a pass lasts.
+    The panel must be reachable from nginx: `WAFCONTROL_ANTIBOT_UPSTREAM` (default
+    `http://unix:/run/wafcontrol/gunicorn.sock`, the installer's socket).
+  - HTTP/2 per site on the SSL ports (on by default for new sites); `http2 on;` on nginx 1.25.1+, the
+    `listen ... http2` option on older nginx.
   - Sites page: summary cards (sites, HTTPS, requests, attacks, banned IPs, sites that need attention), search,
     a Protection column showing what each site uses, requests and attacks for the last 24 h, certificate days left,
     and Traffic / Attacks / Disable under a "More" menu.

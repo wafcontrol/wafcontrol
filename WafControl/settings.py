@@ -80,6 +80,8 @@ WAFCONTROL_CERTBOT_DIR = env('WAFCONTROL_CERTBOT_DIR', default='/etc/letsencrypt
 WAFCONTROL_GEOIP_URL = env('WAFCONTROL_GEOIP_URL', default='')
 # IP2Location download URL template ({token} and {file} are filled in).
 WAFCONTROL_IP2LOCATION_URL = env('WAFCONTROL_IP2LOCATION_URL', default='')
+# Where nginx reaches this panel to show the bot challenge of a site (the installer's gunicorn socket).
+WAFCONTROL_ANTIBOT_UPSTREAM = env('WAFCONTROL_ANTIBOT_UPSTREAM', default='http://unix:/run/wafcontrol/gunicorn.sock')
 
 ROOT_URLCONF = 'WafControl.urls'
 
