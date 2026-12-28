@@ -82,6 +82,9 @@ class NginxSiteRenderer(SiteRenderer):
                 f"ssl_certificate_key {key};",
                 "ssl_protocols TLSv1.2 TLSv1.3;",
             ]
+        real_ip = self._real_ip(site)
+        if real_ip:
+            body += [""] + real_ip
         body += [""] + self._waf(site)
         access = self._access(ip_lists, acme_exempt=serves_acme)
         if access:
@@ -149,6 +152,16 @@ class NginxSiteRenderer(SiteRenderer):
         return NginxSiteRenderer._block(f"map $http_upgrade $wafc_site_{ident}_connection", [
             "default upgrade;", "'' '';",
         ])
+
+    @staticmethod
+    def _real_ip(site) -> List[str]:
+        """Take the visitor's IP from a header set by trusted proxies (before IP lists, Geo lists and the WAF)."""
+        proxies = validators.validate_client_ip(site.client_ip_header, site.trusted_proxies)
+        if not proxies:
+            return []
+        return ([f"# Client IP: {site.client_ip_header}, trusted only from these proxies"]
+                + [f"set_real_ip_from {p};" for p in proxies]
+                + [f"real_ip_header {site.client_ip_header};", "real_ip_recursive on;"])
 
     def _waf(self, site) -> List[str]:
         if site.waf_mode == site.WAF_OFF:
@@ -252,5 +265,6 @@ class NginxSiteRenderer(SiteRenderer):
             validators.validate_ports(site.extra_http_ports, "Extra HTTP ports")
             validators.validate_ports(site.extra_https_ports, "Extra HTTPS ports")
             validators.validate_snippet(site.custom_snippet)
+            validators.validate_client_ip(site.client_ip_header, site.trusted_proxies)
         except validators.ValidationError as e:
             raise SiteRenderError(f"Site '{site.name}' has an invalid value: {' '.join(e.messages)}") from e

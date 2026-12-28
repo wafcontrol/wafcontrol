@@ -536,3 +536,43 @@ def renew_site_certificates():
         return str(e)
     except Exception as e:  # table missing before migrate, etc.
         return f"skipped: {e}"
+
+
+@shared_task
+def refresh_ip_list_feeds():
+    """Download the feed of every IP list that has one; a failed feed keeps its previous entries."""
+    from wafinstaller.helper.ip_lists import IpListError, IpListService
+    from wafinstaller.models import IpList
+    try:
+        lists = list(IpList.objects.filter(kind=IpList.KIND_IP).exclude(source_url=""))
+    except Exception as e:  # table or column missing before migrate
+        return f"skipped: {e}"
+    service, done = IpListService(), []
+    for ip_list in lists:
+        try:
+            done.append(f"{ip_list.name}: {service.refresh_feed(ip_list)}")
+        except IpListError as e:
+            logger.warning("IP list feed failed: %s", e)
+            done.append(str(e))
+    return "; ".join(done) or "No feeds."
+
+
+@shared_task
+def update_geoip_database():
+    """Download GeoLite2-Country from MaxMind when an account is configured (MaxMind updates it twice a week)."""
+    from wafinstaller.helper.geo_database import GeoDatabase, GeoDatabaseError, MaxMindSettings
+    try:
+        if not MaxMindSettings.is_configured():
+            return "MaxMind account not configured."
+        info = GeoDatabase.info()
+        if info.age_days is not None and info.age_days < 3:
+            return f"Database is {info.age_days} days old; nothing to do."
+        db_type = GeoDatabase.download_from_maxmind()
+        MaxMindSettings.record()
+        return f"Installed {db_type}."
+    except GeoDatabaseError as e:
+        MaxMindSettings.record(str(e))
+        logger.warning("GeoIP update failed: %s", e)
+        return str(e)
+    except Exception as e:  # tables missing before migrate, etc.
+        return f"skipped: {e}"

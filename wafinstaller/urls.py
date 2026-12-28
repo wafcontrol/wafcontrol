@@ -12,7 +12,7 @@ from wafinstaller.views import (
     ServerConfListView, ServerConfReadView, ServerConfSaveView,
     UserListView, UserCreateView, UserEditView, UserDeleteView,
     SyslogConfigView, IpListListView, IpListCreateView, IpListEditView, IpListDeleteView,
-    IpListRefreshGeoView, AttackRequestView,
+    IpListRefreshGeoView, IpListRefreshFeedsView, GeoDatabaseView, AttackRequestView,
     MailSettingsView, ReportListView, ReportFormView, ReportDeleteView, ReportSendNowView, ReportPdfView,
 )
 from wafinstaller.sites.views import SiteDeleteView, SiteFormView, SiteListView, SiteQuickView
@@ -84,6 +84,8 @@ urlpatterns = [
     path('dashboard/ip-lists/add/', IpListCreateView.as_view(), name='ip_list_add'),
     path('dashboard/ip-lists/<int:list_id>/', IpListEditView.as_view(), name='ip_list_edit'),
     path('dashboard/ip-lists/refresh-geo/', IpListRefreshGeoView.as_view(), name='ip_lists_refresh_geo'),
+    path('dashboard/ip-lists/refresh-feeds/', IpListRefreshFeedsView.as_view(), name='ip_lists_refresh_feeds'),
+    path('dashboard/ip-lists/geoip-database/', GeoDatabaseView.as_view(), name='geoip_database'),
     path('dashboard/ip-lists/<int:list_id>/delete/', IpListDeleteView.as_view(), name='ip_list_delete'),
 
     # Syslog

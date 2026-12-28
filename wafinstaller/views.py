@@ -57,7 +57,8 @@ from wafinstaller.helper.utils import get_crs_full_version, get_rules_dir
 from wafinstaller.helper.server_conf import ServerConfError, get_conf_manager
 from wafinstaller.helper.users import UserManagementError, UserManagementService
 from wafinstaller.helper.geo_index import GeoIndex
-from wafinstaller.helper.ip_lists import WRITERS, IpListError, IpListService
+from wafinstaller.helper.ip_lists import WRITERS, IpListError, IpListService, IpLookup
+from wafinstaller.helper.geo_database import GeoDatabase, MaxMindSettings
 from wafinstaller.sites.service import SiteInventory, is_managed
 from wafinstaller.helper.mail import MailConfig, MailError, MailService
 from wafinstaller.helper.syslog import WARNING, SyslogConfig, SyslogService, client_ip
@@ -1558,7 +1559,7 @@ class SyslogConfigView(SuperuserRequiredMixin, View):
 
 class IpListMixin(SuperuserRequiredMixin):
 
-    REQUIRED_COLUMNS = {"kind", "countries"}
+    REQUIRED_COLUMNS = {"kind", "countries", "source_url"}
 
     def dispatch(self, request, *args, **kwargs):
         if request.user.is_authenticated and not self.table_ready():
@@ -1599,30 +1600,67 @@ class IpListMixin(SuperuserRequiredMixin):
 
     @staticmethod
     def geo_state():
-        return {"geo_available": GeoIndex.available(), "geo_ready": GeoIndex.is_ready()}
+        return {"geo_available": GeoIndex.available(), "geo_ready": GeoIndex.is_ready(),
+                "country_details": GeoIndex.country_details(),
+                "continents": sorted(GeoIndex.CONTINENTS.items(), key=lambda kv: kv[1])}
 
     def _save(self, request, form):
         """Save the list and publish its include files atomically. Returns the list or None."""
         try:
             with transaction.atomic():
-                ip_list = form.save()
-                results = IpListService().publish(ip_list)
+                ip_list = form.save(commit=False)
+                service = IpListService()
+                if not ip_list.source_url:
+                    ip_list.source_entries, ip_list.source_error, ip_list.source_updated_at = "", "", None
+                elif form.feed_changed or not ip_list.source_entries:
+                    # New feed: download it now so errors show on the form.
+                    form.notes.append(service.refresh_feed(ip_list, save=False))
+                ip_list.save()
+                results = service.publish(ip_list)
         except IpListError as e:
             messages.error(request, str(e))
             return None
         messages.success(request, f"IP list '{ip_list.name}' saved. " + " ".join(results))
+        for note in getattr(form, "notes", []):
+            messages.info(request, note)
         return ip_list
 
 
 class IpListListView(IpListMixin, View):
     template_name = "dashboard/panel/ip_lists.html"
 
+    @staticmethod
+    def _sites():
+        from wafinstaller.sites.views import SiteMixin
+        if not SiteMixin.table_ready():
+            return None
+        from wafinstaller.models import Site
+        return Site.objects.prefetch_related("ip_lists")
+
     def get(self, request):
         GeoIndex.ensure_async()
+        ip_lists = list(IpList.objects.all())
+        sites = self._sites()
+        used_by = {}
+        if sites is not None:
+            for site in sites:
+                for l in site.ip_lists.all():
+                    used_by.setdefault(l.pk, []).append(site)
+        for l in ip_lists:
+            l.used_by = used_by.get(l.pk, [])
+        lookup, lookup_error = None, ""
+        if request.GET.get("ip"):
+            try:
+                lookup = IpLookup(request.GET["ip"]).run(ip_lists, list(sites or []))
+            except IpListError as e:
+                lookup_error = str(e)
         return render(request, self.template_name, {
-            "ip_lists": IpList.objects.all(),
-            "has_geo_lists": IpList.objects.filter(kind=IpList.KIND_GEO).exists(),
+            "ip_lists": ip_lists,
+            "has_geo_lists": any(l.is_geo for l in ip_lists),
+            "has_feeds": any(l.has_source for l in ip_lists),
             "servers": self.server_paths(),
+            "lookup": lookup, "lookup_error": lookup_error, "lookup_ip": request.GET.get("ip", ""),
+            "geo_db": GeoDatabase.info(), "maxmind": MaxMindSettings.status(),
             **self.geo_state(),
         })
 
@@ -1638,7 +1676,7 @@ class IpListCreateView(IpListMixin, View):
         return self._render(request, IpListForm(initial=initial, **self.form_kwargs()))
 
     def post(self, request):
-        form = IpListForm(request.POST, **self.form_kwargs())
+        form = IpListForm(request.POST, request.FILES, **self.form_kwargs())
         if form.is_valid():
             ip_list = self._save(request, form)
             if ip_list:
@@ -1668,7 +1706,7 @@ class IpListEditView(IpListMixin, View):
         return self._render(request, IpListForm(instance=self.ip_list, **self.form_kwargs()))
 
     def post(self, request, list_id):
-        form = IpListForm(request.POST, instance=self.ip_list, **self.form_kwargs())
+        form = IpListForm(request.POST, request.FILES, instance=self.ip_list, **self.form_kwargs())
         if form.is_valid() and self._save(request, form):
             return redirect("wafinstaller:ip_list_edit", list_id=list_id)
         return self._render(request, form)
@@ -1702,6 +1740,59 @@ class IpListDeleteView(IpListMixin, View):
         ip_list.delete()
         messages.success(request, f"IP list '{name}' deleted.")
         return redirect("wafinstaller:ip_lists")
+
+
+class IpListRefreshFeedsView(IpListMixin, View):
+    """Download every feed now (they are also refreshed automatically every 6 hours)."""
+
+    def post(self, request):
+        service = IpListService()
+        lists = IpList.objects.filter(kind=IpList.KIND_IP).exclude(source_url="")
+        list_id = request.POST.get("list_id")
+        if list_id:
+            lists = lists.filter(pk=list_id)
+        for ip_list in lists:
+            try:
+                messages.success(request, f"{ip_list.name}: {service.refresh_feed(ip_list)}")
+            except IpListError as e:
+                messages.error(request, str(e))
+        if not lists:
+            messages.info(request, "There are no lists with a feed URL.")
+        return redirect(request.POST.get("next") or "wafinstaller:ip_lists")
+
+
+@method_decorator(sensitive_post_parameters("license_key"), name="dispatch")
+class GeoDatabaseView(IpListMixin, View):
+    """GeoIP database: upload a new .mmdb, or save MaxMind credentials and download now."""
+
+    def post(self, request):
+        from wafinstaller.helper.geo_database import GeoDatabase, GeoDatabaseError, MaxMindSettings
+        action = request.POST.get("action")
+        try:
+            if action == "upload":
+                upload = request.FILES.get("mmdb")
+                if not upload:
+                    raise GeoDatabaseError("Choose a .mmdb file.")
+                db_type = GeoDatabase.install(upload.read())
+                messages.success(request, f"{db_type} installed. Geo lists are being rebuilt in the background "
+                                          f"(about 30 seconds).")
+            elif action in ("save", "update"):
+                key = request.POST.get("license_key", "")
+                MaxMindSettings.save(request.POST.get("account_id", ""),
+                                     None if not key and not request.POST.get("clear_key") else key)
+                if action == "update":
+                    db_type = GeoDatabase.download_from_maxmind()
+                    MaxMindSettings.record()
+                    messages.success(request, f"{db_type} downloaded and installed. Geo lists are being rebuilt "
+                                              f"in the background (about 30 seconds).")
+                else:
+                    messages.success(request, "MaxMind settings saved. The database is checked daily and "
+                                              "updated when MaxMind publishes a new one.")
+        except GeoDatabaseError as e:
+            if action == "update":
+                MaxMindSettings.record(str(e))
+            messages.error(request, str(e))
+        return redirect(reverse("wafinstaller:ip_lists") + "#geoip-db")
 
 
 class IpListRefreshGeoView(IpListMixin, View):

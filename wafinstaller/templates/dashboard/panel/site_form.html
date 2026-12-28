@@ -129,6 +129,13 @@
                                     <small class="form-text text-muted">{{ form.ip_lists.help_text }}</small>
                                     {% for error in form.ip_lists.errors %}<div class="text-danger small">{{ error }}</div>{% endfor %}
                                 </div>
+                                {% include 'dashboard/panel/_site_field.html' with field=form.client_ip_header %}
+                                <div id="trusted-proxies-box">
+                                    {% include 'dashboard/panel/_site_field.html' with field=form.trusted_proxies %}
+                                    <button type="button" class="btn btn-sm btn-outline-secondary mb-3" id="cloudflare-ranges"
+                                            title="Cloudflare's published ranges (cloudflare.com/ips)">Use Cloudflare's IP ranges</button>
+                                    {{ cloudflare_ranges|json_script:"cloudflare-ranges-data" }}
+                                </div>
                                 {% include 'dashboard/panel/_site_field.html' with field=form.max_body_mb %}
                             </div>
                         </div>
@@ -315,5 +322,18 @@
             load();
             syncBackup();
         })();
-    </script>
+        (function () {
+        var header = document.getElementById("id_client_ip_header");
+        var box = document.getElementById("trusted-proxies-box");
+        if (!header || !box) { return; }
+        var proxies = document.getElementById("id_trusted_proxies");
+        function toggle() { box.style.display = header.value ? "" : "none"; }
+        header.addEventListener("change", toggle);
+        toggle();
+        document.getElementById("cloudflare-ranges").addEventListener("click", function () {
+            proxies.value = JSON.parse(document.getElementById("cloudflare-ranges-data").textContent).join("\n");
+            if (header.value === "X-Real-IP" || header.value === "") { header.value = "CF-Connecting-IP"; toggle(); }
+        });
+    })();
+</script>
 {% endblock %}

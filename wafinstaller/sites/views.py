@@ -12,6 +12,7 @@ from django.views import View
 
 from wafinstaller.models import Attack, Site
 from wafinstaller.sites.acme import RENEW_BEFORE
+from wafinstaller.sites import validators
 from wafinstaller.sites.forms import SiteForm
 from wafinstaller.sites.service import SiteConfigError, SiteConfigService, SiteInventory
 
@@ -139,6 +140,7 @@ class SiteFormView(SiteMixin, View):
             "cert_names": service.acme.names(site) if has_cert else [],
             "file_path": service.path_for(site) if site else "",
             "nginx_installed": service.manager.is_installed(),
+            "cloudflare_ranges": list(validators.CLOUDFLARE_RANGES),
         })
 
 

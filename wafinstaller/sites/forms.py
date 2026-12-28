@@ -18,7 +18,7 @@ class SiteForm(forms.ModelForm):
             "backends", "lb_method", "preserve_host", "websocket", "proxy_timeout",
             "static_root", "redirect_to", "redirect_keep_path",
             "http_port", "extra_http_ports", "tls_mode", "https_port", "extra_https_ports", "certificate_path", "certificate_key_path", "force_https",
-            "waf_mode", "ip_lists", "max_body_mb", "custom_snippet",
+            "waf_mode", "ip_lists", "client_ip_header", "trusted_proxies", "max_body_mb", "custom_snippet",
         ]
         labels = {
             "site_type": "Site type", "enabled": "Enabled",
@@ -32,6 +32,7 @@ class SiteForm(forms.ModelForm):
             "force_https": "Redirect HTTP to HTTPS",
             "waf_mode": "WAF mode", "ip_lists": "IP and Geo lists", "max_body_mb": "Max upload size (MB)",
             "custom_snippet": "Custom nginx directives",
+            "client_ip_header": "Client IP header", "trusted_proxies": "Trusted proxies",
         }
         help_texts = {
             "name": "Used in the config file name (wafc-site-&lt;name&gt;.conf). Lowercase letters, digits and '-'.",
@@ -46,6 +47,10 @@ class SiteForm(forms.ModelForm):
                                 "(<code>/etc/letsencrypt/live/&lt;domain&gt;/</code>).",
             "ip_lists": "Deny lists block their IPs; with an allow list, only its IPs can reach the site.",
             "max_body_mb": "0 means no limit.",
+            "client_ip_header": "When the site is behind a CDN or load balancer, the header that carries the visitor's "
+                                "real IP. IP lists, Geo lists, the WAF and the attack log then use that IP.",
+            "trusted_proxies": "IPs or CIDR ranges of the proxies that send the header, one per line. The header is "
+                               "ignored from any other address, so visitors cannot fake their IP.",
             "custom_snippet": "Optional. Placed inside the <code>server { }</code> block. "
                               "<code>include</code>, <code>load_module</code> and Lua/Perl/JS directives are not allowed.",
         }
@@ -60,6 +65,8 @@ class SiteForm(forms.ModelForm):
                 "placeholder": "add_header X-Frame-Options SAMEORIGIN always;\nmodsecurity_rules 'SecRuleRemoveById 942100';",
             }),
             "ip_lists": forms.CheckboxSelectMultiple,
+            "trusted_proxies": forms.Textarea(attrs={"rows": 3, "spellcheck": "false", "style": "font-family: monospace;",
+                                                     "placeholder": "10.0.0.0/8\n192.0.2.10"}),
         }
 
     acme_email = forms.EmailField(
@@ -128,6 +135,16 @@ class SiteForm(forms.ModelForm):
             raise forms.ValidationError("Use 1 to 3600 seconds.")
         return value
 
+    def _clean_client_ip(self, data):
+        try:
+            proxies = validators.validate_client_ip(data.get("client_ip_header"), data.get("trusted_proxies"))
+        except forms.ValidationError as e:
+            self.add_error("trusted_proxies" if data.get("client_ip_header") else "client_ip_header", e)
+            return
+        # Store the cleaned list; without a header the proxies are kept as typed for later use.
+        if proxies:
+            data["trusted_proxies"] = "\n".join(proxies)
+
     def clean_max_body_mb(self):
         value = self.cleaned_data.get("max_body_mb")
         if value is not None and value > 2048:
@@ -156,6 +173,7 @@ class SiteForm(forms.ModelForm):
 
         self._clean_domain_conflicts(data.get("domains") or "")
         self._clean_lists(data.get("ip_lists") or [])
+        self._clean_client_ip(data)
         return data
 
     def _clean_certificates(self, data):

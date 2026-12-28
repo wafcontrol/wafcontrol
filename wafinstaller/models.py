@@ -97,6 +97,11 @@ class IpList(models.Model):
                                  help_text="Comma-separated ISO 3166-1 alpha-2 codes (geo lists).")
     description = models.CharField(max_length=255, blank=True)
     entries = models.TextField(blank=True, help_text="One IP or CIDR per line, optional '# comment'.")
+    # Feed: entries downloaded from a URL and refreshed automatically (IP lists only).
+    source_url = models.URLField(max_length=500, blank=True, default="")
+    source_entries = models.TextField(blank=True, default="")
+    source_updated_at = models.DateTimeField(null=True, blank=True)
+    source_error = models.CharField(max_length=500, blank=True, default="")
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
 
@@ -126,6 +131,14 @@ class IpList(models.Model):
     @property
     def entry_count(self):
         return sum(1 for line in self.entries.splitlines() if line.split("#", 1)[0].strip())
+
+    @property
+    def source_count(self):
+        return sum(1 for line in self.source_entries.splitlines() if line.strip())
+
+    @property
+    def has_source(self):
+        return bool(self.source_url) and not self.is_geo
 
 
 class ReportSchedule(models.Model):
@@ -231,6 +244,16 @@ class Site(models.Model):
     waf_mode = models.CharField(max_length=10, choices=WAF_CHOICES, default=WAF_ON)
     ip_lists = models.ManyToManyField(IpList, blank=True, related_name="sites")
     max_body_mb = models.PositiveIntegerField(default=10)
+    # Behind a CDN or load balancer: the header holding the visitor's IP, trusted only from these proxies.
+    CLIENT_IP_CHOICES = [
+        ("", "None: use the connection address"),
+        ("X-Forwarded-For", "X-Forwarded-For (load balancers, most proxies)"),
+        ("X-Real-IP", "X-Real-IP (nginx proxies)"),
+        ("CF-Connecting-IP", "CF-Connecting-IP (Cloudflare)"),
+        ("True-Client-IP", "True-Client-IP (Akamai, Cloudflare Enterprise)"),
+    ]
+    client_ip_header = models.CharField(max_length=32, blank=True, default="", choices=CLIENT_IP_CHOICES)
+    trusted_proxies = models.TextField(blank=True, default="")
     custom_snippet = models.TextField(blank=True)
 
     applied_hash = models.CharField(max_length=64, blank=True, default="")

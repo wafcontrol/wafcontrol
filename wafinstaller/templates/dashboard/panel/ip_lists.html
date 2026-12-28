@@ -30,6 +30,13 @@ python manage.py migrate</pre>
                         <div class="iq-card-header d-flex justify-content-between">
                             <div class="iq-header-title"><h4 class="card-title">IP Lists</h4></div>
                             <div class="align-self-center">
+                                {% if has_feeds %}
+                                    <form method="post" action="{% url 'wafinstaller:ip_lists_refresh_feeds' %}" class="d-inline"
+                                          title="Download every feed now (done automatically every 6 hours)">
+                                        {% csrf_token %}
+                                        <button type="submit" class="btn btn-sm btn-outline-secondary">Refresh Feeds</button>
+                                    </form>
+                                {% endif %}
                                 {% if has_geo_lists %}
                                     <form method="post" action="{% url 'wafinstaller:ip_lists_refresh_geo' %}" class="d-inline"
                                           title="Re-generate geo lists after the GeoIP database was updated">
@@ -42,14 +49,17 @@ python manage.py migrate</pre>
                             </div>
                         </div>
                         <div class="iq-card-body">
+                            <input type="text" id="listFilter" class="form-control form-control-sm mb-3" style="max-width: 320px;"
+                                   placeholder="Filter lists by name, country or description...">
                             <div class="table-responsive">
-                                <table class="table table-striped table-bordered">
+                                <table class="table table-striped table-bordered" id="listTable">
                                     <thead>
                                     <tr>
                                         <th>Name</th>
                                         <th>Type</th>
                                         <th>Action</th>
                                         <th>Contents</th>
+                                        <th>Used by</th>
                                         <th>Description</th>
                                         <th>Updated</th>
                                         <th>Actions</th>
@@ -71,6 +81,15 @@ python manage.py migrate</pre>
                                                 {% else %}
                                                     {{ l.entry_count }} IP
                                                 {% endif %}
+                                                {% if l.has_source %}
+                                                    <div><span class="badge badge-light" title="{{ l.source_url }}">Feed</span>
+                                                        <small class="{% if l.source_error %}text-danger{% else %}text-muted{% endif %}">
+                                                            {{ l.source_count }} entries{% if l.source_error %}, last download failed{% endif %}</small></div>
+                                                {% endif %}
+                                            </td>
+                                            <td>
+                                                {% for site in l.used_by %}<a href="{% url 'wafinstaller:site_edit' site.pk %}" class="badge badge-primary mr-1">{{ site.name }}</a>
+                                                {% empty %}<small class="text-muted">no site</small>{% endfor %}
                                             </td>
                                             <td>{{ l.description|default:"-" }}</td>
                                             <td>{{ l.updated_at|date:"Y-m-d H:i" }}</td>
@@ -84,7 +103,7 @@ python manage.py migrate</pre>
                                             </td>
                                         </tr>
                                     {% empty %}
-                                        <tr><td colspan="7" class="text-center text-muted">No lists yet.</td></tr>
+                                        <tr><td colspan="8" class="text-center text-muted">No lists yet.</td></tr>
                                     {% endfor %}
                                     </tbody>
                                 </table>
@@ -93,6 +112,102 @@ python manage.py migrate</pre>
                     </div>
                 </div>
 
+                <div class="col-lg-12">
+                    <div class="iq-card" id="check-ip">
+                        <div class="iq-card-header">
+                            <div class="iq-header-title"><h4 class="card-title">Check an IP</h4></div>
+                        </div>
+                        <div class="iq-card-body">
+                            <form method="get" action="#check-ip" class="form-inline mb-3">
+                                <input type="text" name="ip" value="{{ lookup_ip }}" class="form-control mr-2" style="min-width: 260px;"
+                                       placeholder="203.0.113.10 or 2001:db8::1" spellcheck="false">
+                                <button type="submit" class="btn btn-primary">Check</button>
+                            </form>
+                            {% if lookup_error %}<div class="alert alert-danger">{{ lookup_error }}</div>{% endif %}
+                            {% if lookup %}
+                                <p class="mb-2"><code>{{ lookup.ip }}</code> is in
+                                    <strong>{{ lookup.country.name }}</strong> ({{ lookup.country.code }}).</p>
+                                <div class="row">
+                                    <div class="col-md-6">
+                                        <h6>Lists containing it</h6>
+                                        <ul class="small mb-3">
+                                            {% for row in lookup.lists %}
+                                                <li><a href="{% url 'wafinstaller:ip_list_edit' row.list.pk %}">{{ row.list.name }}</a>
+                                                    {% if row.list.is_allow %}<span class="badge badge-success">Allow</span>{% else %}<span class="badge badge-danger">Deny</span>{% endif %}
+                                                    <span class="text-muted">by {{ row.reason }}</span></li>
+                                            {% empty %}<li class="text-muted">None.</li>{% endfor %}
+                                        </ul>
+                                    </div>
+                                    <div class="col-md-6">
+                                        <h6>Managed sites</h6>
+                                        <ul class="small mb-0">
+                                            {% for row in lookup.sites %}
+                                                <li><a href="{% url 'wafinstaller:site_edit' row.site.pk %}">{{ row.site.name }}</a>:
+                                                    {% if row.verdict == 'allowed' %}<span class="text-success">allowed</span>
+                                                    {% else %}<span class="text-danger">{{ row.verdict }}</span>{% endif %}</li>
+                                            {% empty %}<li class="text-muted">No managed sites.</li>{% endfor %}
+                                        </ul>
+                                        <small class="text-muted">Lists only. The WAF rules still apply to allowed visitors.</small>
+                                    </div>
+                                </div>
+                            {% endif %}
+                        </div>
+                    </div>
+                </div>
+                <div class="col-lg-12">
+                    <div class="iq-card" id="geoip-db">
+                        <div class="iq-card-header">
+                            <div class="iq-header-title"><h4 class="card-title">GeoIP database</h4></div>
+                        </div>
+                        <div class="iq-card-body">
+                            {% if geo_db.exists %}
+                                <p class="mb-2"><strong>{{ geo_db.database_type }}</strong>,
+                                    built {{ geo_db.built_at|date:"Y-m-d"|default:"?" }}
+                                    {% if geo_db.age_days is not None %}({{ geo_db.age_days }} days ago){% endif %},
+                                    {{ geo_db.size_mb }} MB.
+                                    {% if geo_db.age_days is not None and geo_db.age_days > 60 %}
+                                        <span class="badge badge-warning">Outdated</span>
+                                        <small class="text-muted">IP ranges move between countries; update it about once a month.</small>
+                                    {% endif %}</p>
+                            {% else %}
+                                <div class="alert alert-warning">No GeoIP database installed. Upload one or set up automatic updates below.</div>
+                            {% endif %}
+                            <div class="row">
+                                <div class="col-md-6">
+                                    <h6>Automatic updates from MaxMind</h6>
+                                    <form method="post" action="{% url 'wafinstaller:geoip_database' %}" autocomplete="off">
+                                        {% csrf_token %}
+                                        <div class="form-group mb-2">
+                                            <input type="text" name="account_id" value="{{ maxmind.account_id }}" class="form-control form-control-sm"
+                                                   placeholder="Account ID" inputmode="numeric">
+                                        </div>
+                                        <div class="form-group mb-2">
+                                            <input type="password" name="license_key" class="form-control form-control-sm" autocomplete="new-password"
+                                                   placeholder="{% if maxmind.has_key %}License key saved (leave empty to keep it){% else %}License key{% endif %}">
+                                        </div>
+                                        <button type="submit" name="action" value="save" class="btn btn-sm btn-primary">Save</button>
+                                        <button type="submit" name="action" value="update" class="btn btn-sm btn-outline-primary">Save and download now</button>
+                                    </form>
+                                    <small class="form-text text-muted">A free GeoLite2 account at maxmind.com gives an account ID and
+                                        license key. The database is then checked daily, and geo lists are rebuilt after each update.
+                                        The key is stored encrypted.</small>
+                                    {% if maxmind.last_update %}<small class="d-block text-success">Last update: {{ maxmind.last_update }}</small>{% endif %}
+                                    {% if maxmind.last_error %}<small class="d-block text-danger">Last attempt failed: {{ maxmind.last_error }}</small>{% endif %}
+                                </div>
+                                <div class="col-md-6">
+                                    <h6>Upload a database</h6>
+                                    <form method="post" action="{% url 'wafinstaller:geoip_database' %}" enctype="multipart/form-data">
+                                        {% csrf_token %}
+                                        <input type="file" name="mmdb" accept=".mmdb" class="form-control-file mb-2">
+                                        <button type="submit" name="action" value="upload" class="btn btn-sm btn-outline-secondary">Upload and install</button>
+                                    </form>
+                                    <small class="form-text text-muted">A GeoLite2-Country or GeoIP2-Country <code>.mmdb</code> file.
+                                        It is checked before it replaces the current one.</small>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
                 <div class="col-lg-12">
                     <div class="iq-card">
                         <div class="iq-card-header">
@@ -118,4 +233,19 @@ python manage.py migrate</pre>
             {% endif %}
         </div>
     </div>
+{% endblock %}
+
+{% block js %}
+    <script>
+        (function () {
+            var filter = document.getElementById('listFilter');
+            if (!filter) { return; }
+            filter.addEventListener('input', function () {
+                var q = this.value.trim().toLowerCase();
+                document.querySelectorAll('#listTable tbody tr').forEach(function (tr) {
+                    tr.style.display = !q || tr.textContent.toLowerCase().indexOf(q) !== -1 ? '' : 'none';
+                });
+            });
+        })();
+    </script>
 {% endblock %}

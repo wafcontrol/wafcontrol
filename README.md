@@ -75,8 +75,11 @@ See [CHANGELOG.md](./CHANGELOG.md) for what changed and any extra steps for each
   - GUI-based configuration for key ModSecurity and CRS settings, such as the rule engine mode (On, Off, DetectionOnly), request and response body inspection and limits, and audit logging.  
 
 - **Access Lists**:  
-  - **IP Lists**: named allow/deny lists of IPv4/IPv6 addresses and CIDR ranges.  
-  - **Geo Lists**: allow/deny lists by country, built from the bundled GeoLite2-Country database.
+  - **IP Lists**: named allow/deny lists of IPv4/IPv6 addresses and CIDR ranges. Import from a file, or follow a public blocklist URL (feed) that is downloaded again every 6 hours.  
+  - **Geo Lists**: allow/deny lists by country, picked by name or by continent, built from the GeoLite2-Country database.  
+  - **Check an IP**: shows an address's country, the lists that contain it, and whether each managed site lets it in.  
+  - **GeoIP database**: see its date, upload a new one, or let WafControl update it from MaxMind with a free GeoLite2 account.  
+  - **Real client IP**: for a site behind Cloudflare, another CDN or a load balancer, pick the header that carries the visitor's IP (only trusted proxies may set it), so lists, the WAF and the attack log see the real visitor.
 
 - **Web Server Config**:  
   - View, create and edit nginx (`/etc/nginx/conf.d`) and Apache config files from the panel, tested before every reload.

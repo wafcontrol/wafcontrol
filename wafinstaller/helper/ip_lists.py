@@ -37,6 +37,26 @@ def parse_entries(text: str) -> Tuple[List[Entry], List[str]]:
     return entries, errors
 
 
+def drop_covered(entries: List[Entry]) -> Tuple[List[Entry], List[Tuple[str, str]]]:
+    """Remove entries inside another entry's range (e.g. 10.0.0.5 when 10.0.0.0/8 is listed).
+
+    Returns (kept entries in their original order, [(dropped, covered_by)]).
+    """
+    # Sorted by address, widest first: kept networks are disjoint, so a network can only be
+    # covered by the last one kept (one pass, fine for lists of 100k entries).
+    nets = sorted(((ipaddress.ip_network(ip), ip) for ip, _ in entries),
+                  key=lambda n: (n[0].version, int(n[0].network_address), n[0].prefixlen))
+    covered: Dict[str, str] = {}
+    last = None
+    for net, ip in nets:
+        if last is not None and last[0].version == net.version and net.subnet_of(last[0]):
+            covered[ip] = last[1]
+        else:
+            last = (net, ip)
+    kept = [(ip, c) for ip, c in entries if ip not in covered]
+    return kept, list(covered.items())
+
+
 def normalize_entries(entries: List[Entry]) -> str:
     return "\n".join(f"{ip}  # {c}" if c else ip for ip, c in entries)
 
@@ -178,6 +198,8 @@ WRITERS: List[Type[IpListWriter]] = [NginxIpListWriter, ApacheIpListWriter]
 
 # Above this many ranges, Apache's linear `Require ip` matching gets noticeably slow.
 APACHE_GEO_WARN_RANGES = 20000
+# nginx checks allow/deny lines one by one too.
+NGINX_IP_WARN_ENTRIES = 5000
 
 
 # -------------------------
@@ -194,10 +216,44 @@ class IpListService:
     def __init__(self, writers: Optional[List[IpListWriter]] = None):
         self.writers = writers if writers is not None else [w() for w in WRITERS if w.is_available()]
 
-    def publish(self, ip_list) -> List[str]:
+    @staticmethod
+    def entries_of(ip_list) -> List[Entry]:
+        """Manual entries, then the feed's entries; anything inside a wider range is dropped."""
         entries, errors = parse_entries(ip_list.entries)
         if errors:
             raise IpListError("\n".join(errors))
+        if getattr(ip_list, "has_source", False) and ip_list.source_entries:
+            manual = {ip for ip, _ in entries}
+            feed, _ = parse_entries(ip_list.source_entries)
+            entries += [(ip, "feed") for ip, _ in feed if ip not in manual]
+        entries, _ = drop_covered(entries)
+        return entries
+
+    def refresh_feed(self, ip_list, save=True) -> str:
+        """Download the list's feed and publish it. On failure the previous entries stay in place."""
+        from django.utils import timezone
+        from wafinstaller.helper.ip_feeds import IpFeed, IpFeedError
+        try:
+            result = IpFeed(ip_list.source_url).fetch()
+        except IpFeedError as e:
+            ip_list.source_error = str(e)[:500]
+            if save and ip_list.pk:
+                type(ip_list).objects.filter(pk=ip_list.pk).update(source_error=ip_list.source_error)
+            raise IpListError(f"Feed of '{ip_list.name}': {e}") from e
+        changed = result.text() != ip_list.source_entries
+        ip_list.source_entries = result.text()
+        ip_list.source_updated_at = timezone.now()
+        ip_list.source_error = ""
+        if changed and save:  # with save=False the caller saves and publishes
+            self.publish(ip_list)
+        if save and ip_list.pk:
+            type(ip_list).objects.filter(pk=ip_list.pk).update(
+                source_entries=ip_list.source_entries, source_updated_at=ip_list.source_updated_at,
+                source_error="")
+        return f"Feed downloaded: {result.summary()}" + ("" if changed else " (no change)") + "."
+
+    def publish(self, ip_list) -> List[str]:
+        entries = self.entries_of(ip_list)
         geo_networks = []
         if ip_list.is_geo:
             try:
@@ -208,6 +264,9 @@ class IpListService:
         for writer in self.writers:
             changes.update(writer.files(ip_list, entries, geo_networks))
         results = self._apply(changes)
+        if not ip_list.is_geo and len(entries) > NGINX_IP_WARN_ENTRIES:
+            results.append(f"Note: {len(entries)} entries are checked one by one on every request. "
+                           f"For very large lists, merge ranges or use a Geo list.")
         if ip_list.is_geo:
             results.insert(0, f"{len(geo_networks)} ranges for {', '.join(ip_list.country_list)}.")
             if len(geo_networks) > APACHE_GEO_WARN_RANGES and any(w.key == "apache" for w in self.writers):
@@ -270,3 +329,60 @@ class IpListService:
         os.makedirs(os.path.dirname(path), exist_ok=True)
         with open(path, "w") as f:
             f.write(content)
+
+
+# -------------------------
+# Lookup: which lists match an IP, and what each site does with it
+# -------------------------
+
+class IpLookup:
+    """Answers "what happens to this IP?" for the Check an IP tool."""
+
+    def __init__(self, address: str):
+        try:
+            self.ip = ipaddress.ip_address((address or "").strip())
+        except ValueError:
+            raise IpListError(f"'{address}' is not a valid IPv4 or IPv6 address.")
+
+    def country(self) -> Dict[str, str]:
+        from wafinstaller.helper.utils import get_country_info
+        info = get_country_info(str(self.ip))
+        return {"name": info.get("country", "Unknown"), "code": (info.get("iso_code") or "xx").upper()}
+
+    def matches(self, ip_list, country_code: str) -> str:
+        """Why the IP is in the list ('' when it is not)."""
+        if ip_list.is_geo and country_code in ip_list.country_list:
+            return f"country {country_code}"
+        for value, comment in IpListService.entries_of(ip_list):
+            net = ipaddress.ip_network(value)
+            if net.version == self.ip.version and self.ip in net:
+                return value + (f" ({comment})" if comment and comment != "feed" else (" (feed)" if comment else ""))
+        return ""
+
+    def site_verdict(self, site, matched: Dict[int, str]) -> str:
+        """Mirrors the generated nginx config: geo checks run first (rewrite phase), then allow/deny."""
+        lists = list(site.ip_lists.all())
+        for l in lists:
+            if l.is_geo and not l.is_allow and matched.get(l.pk):
+                return f"blocked by {l.name}"
+        geo_allow = [l for l in lists if l.is_geo and l.is_allow]
+        if geo_allow and not any(matched.get(l.pk) for l in geo_allow):
+            return f"blocked: not in {geo_allow[0].name}"
+        for l in lists:
+            if not l.is_geo and not l.is_allow and matched.get(l.pk):
+                return f"blocked by {l.name}"
+        ip_allow = [l for l in lists if not l.is_geo and l.is_allow]
+        if ip_allow and not any(matched.get(l.pk) for l in ip_allow):
+            return "blocked: not in " + ", ".join(l.name for l in ip_allow)
+        return "allowed"
+
+    def run(self, ip_lists, sites) -> dict:
+        country = self.country()
+        rows, matched = [], {}
+        for l in ip_lists:
+            reason = self.matches(l, country["code"])
+            matched[l.pk] = reason
+            if reason:
+                rows.append({"list": l, "reason": reason})
+        verdicts = [{"site": s, "verdict": self.site_verdict(s, matched)} for s in sites]
+        return {"ip": str(self.ip), "country": country, "lists": rows, "sites": verdicts}

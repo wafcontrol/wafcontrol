@@ -48,7 +48,8 @@ class GeoIndex:
     def _files(cls):
         key = cls._key()
         base = cls.cache_dir()
-        return key, base / f"networks-{key}.pickle", base / f"names-{key}.json"
+        # v2: names file also holds continents and range counts.
+        return key, base / f"networks-{key}.pickle", base / f"names-v2-{key}.json"
 
     # ---------- state ----------
 
@@ -102,6 +103,7 @@ class GeoIndex:
             key, nets_path, names_path = cls._files()
             networks: Dict[str, list] = {}
             names: Dict[str, str] = {}
+            continents: Dict[str, str] = {}
             with maxminddb.open_database(str(cls.db_path())) as reader:
                 for net, record in reader:
                     country = (record or {}).get("country") or {}
@@ -112,10 +114,13 @@ class GeoIndex:
                         (net.version, int(net.network_address), net.prefixlen))
                     if iso not in names:
                         names[iso] = (country.get("names") or {}).get("en", iso)
+                        continents[iso] = ((record or {}).get("continent") or {}).get("code", "")
             cls._atomic_write(nets_path, pickle.dumps(networks, protocol=pickle.HIGHEST_PROTOCOL))
-            cls._atomic_write(names_path, json.dumps(names, sort_keys=True).encode())
+            info = {"names": names, "continents": continents,
+                    "ranges": {iso: len(nets) for iso, nets in networks.items()}}
+            cls._atomic_write(names_path, json.dumps(info, sort_keys=True).encode())
             for old in base.iterdir():
-                if old.name.startswith(("networks-", "names-")) and key not in old.name:
+                if old.name.startswith(("networks-", "names-")) and old not in (nets_path, names_path):
                     old.unlink(missing_ok=True)
 
     @staticmethod
@@ -126,13 +131,32 @@ class GeoIndex:
 
     # ---------- queries ----------
 
+    CONTINENTS = {"AF": "Africa", "AN": "Antarctica", "AS": "Asia", "EU": "Europe",
+                  "NA": "North America", "OC": "Oceania", "SA": "South America"}
+
     @classmethod
-    def country_names(cls) -> Optional[Dict[str, str]]:
-        """ISO code -> English name, or None while the index is not built yet."""
+    def _info(cls) -> Optional[dict]:
         if not cls.is_ready():
             return None
         _, _, names = cls._files()
         return json.loads(names.read_text())
+
+    @classmethod
+    def country_names(cls) -> Optional[Dict[str, str]]:
+        """ISO code -> English name, or None while the index is not built yet."""
+        info = cls._info()
+        return info["names"] if info else None
+
+    @classmethod
+    def country_details(cls) -> List[dict]:
+        """Every country with its continent and number of ranges, sorted by name."""
+        info = cls._info()
+        if not info:
+            return []
+        return sorted(({"code": iso, "name": name, "continent": info["continents"].get(iso, ""),
+                        "continent_name": cls.CONTINENTS.get(info["continents"].get(iso, ""), "Other"),
+                        "ranges": info["ranges"].get(iso, 0)}
+                       for iso, name in info["names"].items()), key=lambda c: c["name"])
 
     @classmethod
     def networks(cls, countries: Iterable[str]) -> List[ipaddress._BaseNetwork]:

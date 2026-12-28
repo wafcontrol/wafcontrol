@@ -556,3 +556,203 @@ class BackendGroupTests(TestCase):
                              backends="http://10.0.0.1:80 weight=2\nhttp://10.0.0.2:80"))
         self.assertTrue(form.is_valid(), form.errors)
         self.assertEqual(form.cleaned_data["extra_http_ports"], "8080, 8000")
+
+
+# ---------------------------------------------------------------- IP lists, feeds, GeoIP
+
+import io
+import tarfile
+
+from django.core.files.uploadedfile import SimpleUploadedFile
+
+from wafinstaller.forms import IpListForm
+from wafinstaller.helper.geo_database import GeoDatabase, GeoDatabaseError
+from wafinstaller.helper.ip_feeds import IpFeed, IpFeedError
+from wafinstaller.helper.ip_lists import IpListError, IpListService, IpLookup, drop_covered
+
+
+class IpEntryTests(TestCase):
+
+    def test_drop_covered_keeps_widest(self):
+        kept, dropped = drop_covered([("10.0.0.5", ""), ("10.0.0.0/8", "vpn"), ("192.0.2.1", ""),
+                                      ("2001:db8::1", ""), ("2001:db8::/32", "")])
+        self.assertEqual([ip for ip, _ in kept], ["10.0.0.0/8", "192.0.2.1", "2001:db8::/32"])
+        self.assertEqual(dict(dropped), {"10.0.0.5": "10.0.0.0/8", "2001:db8::1": "2001:db8::/32"})
+
+    def form(self, data, files=None):
+        base = {"name": "office", "kind": "ip", "action": "deny", "description": "", "entries": "", "source_url": ""}
+        base.update(data)
+        return IpListForm(base, files or {}, country_names={})
+
+    def test_form_drops_covered_and_imports_file(self):
+        upload = SimpleUploadedFile("bad.txt", b"203.0.113.7 ; scanner\n198.51.100.0/24\n198.51.100.9\n")
+        form = self.form({"entries": "192.0.2.0/24\n192.0.2.10 # inside"}, {"import_file": upload})
+        self.assertTrue(form.is_valid(), form.errors)
+        self.assertEqual(form.cleaned_data["entries"], "192.0.2.0/24\n203.0.113.7  # scanner\n198.51.100.0/24")
+        self.assertTrue(any("Removed 2 entries already covered" in n for n in form.notes))
+
+    def test_form_rejects_bad_feed_url(self):
+        form = self.form({"source_url": "ftp://example.com/list.txt"})
+        self.assertFalse(form.is_valid())
+        self.assertIn("source_url", form.errors)
+
+
+class IpFeedTests(TestCase):
+
+    def test_parse_formats(self):
+        text = "# FireHOL\n1.2.3.4\n5.6.7.0/24 ; SBL123\n10.1.2.3/8\nnot-an-ip\n1.2.3.4\n2001:db8::/32 # v6\n"
+        result = IpFeed.parse(text)
+        self.assertEqual(result.entries, ["1.2.3.4", "5.6.7.0/24", "10.0.0.0/8", "2001:db8::/32"])
+        self.assertEqual(result.skipped, 1)
+
+    def test_empty_feed_is_an_error(self):
+        with self.assertRaises(IpFeedError):
+            IpFeed.parse("# nothing here\n")
+
+    def test_link_local_target_refused(self):
+        with mock.patch("socket.getaddrinfo", return_value=[(0, 0, 0, "", ("169.254.169.254", 0))]):
+            with self.assertRaises(IpFeedError):
+                IpFeed("http://metadata.example/").fetch()
+
+    def test_redirect_not_followed(self):
+        response = mock.MagicMock(is_redirect=True, headers={"Location": "http://169.254.169.254/"})
+        response.__enter__.return_value = response
+        with mock.patch("socket.getaddrinfo", return_value=[(0, 0, 0, "", ("93.184.216.34", 0))]), \
+                mock.patch("requests.get", return_value=response):
+            with self.assertRaisesRegex(IpFeedError, "redirects to http://169.254.169.254/"):
+                IpFeed("https://feeds.example/list.txt").fetch()
+
+    def test_refresh_keeps_old_entries_on_failure(self):
+        l = IpList.objects.create(name="feed", kind="ip", action="deny", source_url="https://feeds.example/x.txt",
+                                  source_entries="203.0.113.0/24")
+        with mock.patch.object(IpFeed, "fetch", side_effect=IpFeedError("HTTP 500")):
+            with self.assertRaises(IpListError):
+                IpListService(writers=[]).refresh_feed(l)
+        l.refresh_from_db()
+        self.assertEqual(l.source_entries, "203.0.113.0/24")
+        self.assertEqual(l.source_error, "HTTP 500")
+
+    def test_refresh_merges_with_manual_entries(self):
+        from wafinstaller.helper.ip_feeds import FeedResult
+        l = IpList.objects.create(name="feed", kind="ip", action="deny", entries="198.51.100.0/24  # office",
+                                  source_url="https://feeds.example/x.txt")
+        with mock.patch.object(IpFeed, "fetch", return_value=FeedResult(["198.51.100.7", "203.0.113.5"])):
+            msg = IpListService(writers=[]).refresh_feed(l)
+        self.assertIn("2 entries", msg)
+        l.refresh_from_db()
+        self.assertIsNotNone(l.source_updated_at)
+        self.assertEqual([ip for ip, _ in IpListService.entries_of(l)], ["198.51.100.0/24", "203.0.113.5"])
+
+
+class IpLookupTests(TestCase):
+
+    def setUp(self):
+        self.deny = IpList.objects.create(name="bad", kind="ip", action="deny", entries="203.0.113.0/24")
+        self.office = IpList.objects.create(name="office", kind="ip", action="allow", entries="198.51.100.0/24")
+        self.geo = IpList.objects.create(name="only-ly", kind="geo", action="allow", countries="LY")
+        self.public = Site.objects.create(name="shop", domains="shop.example.com", backends="http://127.0.0.1:8080")
+        self.public.ip_lists.set([self.deny])
+        self.admin = Site.objects.create(name="admin", domains="admin.example.com", backends="http://127.0.0.1:8081")
+        self.admin.ip_lists.set([self.office])
+        self.local = Site.objects.create(name="local", domains="ly.example.com", backends="http://127.0.0.1:8082")
+        self.local.ip_lists.set([self.geo])
+
+    def run_lookup(self, ip, country="DE"):
+        with mock.patch.object(IpLookup, "country", return_value={"name": "X", "code": country}):
+            return IpLookup(ip).run(IpList.objects.all(), Site.objects.prefetch_related("ip_lists"))
+
+    def verdicts(self, result):
+        return {row["site"].name: row["verdict"] for row in result["sites"]}
+
+    def test_denied_ip(self):
+        r = self.run_lookup("203.0.113.9")
+        self.assertEqual([row["list"].name for row in r["lists"]], ["bad"])
+        v = self.verdicts(r)
+        self.assertEqual(v["shop"], "blocked by bad")
+        self.assertTrue(v["admin"].startswith("blocked: not in office"))
+        self.assertTrue(v["local"].startswith("blocked: not in only-ly"))
+
+    def test_allowed_ip_by_country(self):
+        v = self.verdicts(self.run_lookup("198.51.100.20", country="LY"))
+        self.assertEqual(v, {"shop": "allowed", "admin": "allowed", "local": "allowed"})
+
+    def test_invalid_ip(self):
+        with self.assertRaises(IpListError):
+            IpLookup("not-an-ip")
+
+    def test_page_shows_lookup_and_used_by(self):
+        user = get_user_model().objects.create_superuser("root", "r@example.com", "pw")
+        self.client.force_login(user)
+        with mock.patch.object(IpLookup, "country", return_value={"name": "Germany", "code": "DE"}):
+            resp = self.client.get(reverse("wafinstaller:ip_lists") + "?ip=203.0.113.9")
+        self.assertEqual(resp.status_code, 200)
+        self.assertContains(resp, "blocked by bad")
+        self.assertEqual([s.name for s in next(l for l in resp.context["ip_lists"] if l.name == "bad").used_by], ["shop"])
+
+
+class GeoDatabaseTests(TestCase):
+
+    def test_rejects_non_mmdb(self):
+        with self.assertRaises(GeoDatabaseError):
+            GeoDatabase.install(b"not a database")
+
+    def test_extract_from_archive(self):
+        buf = io.BytesIO()
+        with tarfile.open(fileobj=buf, mode="w:gz") as tar:
+            data = b"mmdb-bytes"
+            info = tarfile.TarInfo("GeoLite2-Country_20261222/GeoLite2-Country.mmdb")
+            info.size = len(data)
+            tar.addfile(info, io.BytesIO(data))
+        self.assertEqual(GeoDatabase.extract_mmdb(buf.getvalue()), b"mmdb-bytes")
+        with self.assertRaises(GeoDatabaseError):
+            GeoDatabase.extract_mmdb(b"garbage")
+
+    def test_real_database_validates(self):
+        if not os.path.isfile(GeoDatabase.path()):
+            self.skipTest("no GeoLite2 database")
+        self.assertIn("Country", GeoDatabase.validate(GeoDatabase.path()))
+        self.assertIsNotNone(GeoDatabase.info().built_at)
+
+    def test_license_key_stored_encrypted(self):
+        from wafinstaller.helper.geo_database import MaxMindSettings
+        MaxMindSettings.save("123456", "secret-key")
+        stored = AppSetting.objects.get(key=MaxMindSettings.KEY).value
+        self.assertNotIn("secret-key", stored)
+        self.assertEqual(MaxMindSettings.license_key(), "secret-key")
+        MaxMindSettings.save("123456", None)  # empty field keeps the key
+        self.assertEqual(MaxMindSettings.license_key(), "secret-key")
+
+
+class ClientIpHeaderTests(TestCase):
+
+    def site(self, **kw):
+        base = dict(name="shop", domains="shop.example.com", backends="http://127.0.0.1:8080")
+        base.update(kw)
+        return Site(**base)
+
+    def test_rendered_before_lists_and_waf(self):
+        conf = NginxSiteRenderer().render(self.site(client_ip_header="CF-Connecting-IP",
+                                                    trusted_proxies="173.245.48.0/20\n2400:cb00::/32\n10.0.0.1/32"), [])
+        self.assertIn("set_real_ip_from 173.245.48.0/20;", conf)
+        self.assertIn("set_real_ip_from 10.0.0.1;", conf)
+        self.assertIn("real_ip_header CF-Connecting-IP;", conf)
+        self.assertLess(conf.index("real_ip_header"), conf.index("modsecurity on;"))
+
+    def test_no_header_renders_nothing(self):
+        self.assertNotIn("real_ip", NginxSiteRenderer().render(self.site(trusted_proxies="10.0.0.0/8"), []))
+
+    def test_header_needs_trusted_proxies(self):
+        for header, proxies in [("X-Forwarded-For", ""), ("X-Forwarded-For", "0.0.0.0/0"),
+                                ("X-Forwarded-For", "::/0"), ("X-Evil; include /etc", "10.0.0.0/8"),
+                                ("X-Real-IP", "10.0.0.0/8;deny all")]:
+            with self.assertRaises(ValidationError, msg=(header, proxies)):
+                validators.validate_client_ip(header, proxies)
+
+    def test_form_cleans_proxies(self):
+        data = dict(SITE_FORM, client_ip_header="X-Forwarded-For", trusted_proxies="10.0.0.0/8, 192.0.2.7\n10.0.0.0/8")
+        form = SiteForm(data)
+        self.assertTrue(form.is_valid(), form.errors)
+        self.assertEqual(form.cleaned_data["trusted_proxies"], "10.0.0.0/8\n192.0.2.7")
+        form = SiteForm(dict(SITE_FORM, client_ip_header="X-Forwarded-For", trusted_proxies=""))
+        self.assertFalse(form.is_valid())
+        self.assertIn("trusted_proxies", form.errors)

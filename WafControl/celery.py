@@ -30,6 +30,14 @@ app.conf.beat_schedule = {
         'task': 'wafinstaller.tasks.delete_old_attacks',
         'schedule': crontab(hour=3, minute=0),
     },
+    'update-geoip-database-daily': {
+        'task': 'wafinstaller.tasks.update_geoip_database',
+        'schedule': crontab(hour=5, minute=41),
+    },
+    'refresh-ip-list-feeds-every-6-hours': {
+        'task': 'wafinstaller.tasks.refresh_ip_list_feeds',
+        'schedule': crontab(hour='*/6', minute=23),
+    },
     'renew-site-certificates-daily': {
         'task': 'wafinstaller.tasks.renew_site_certificates',
         'schedule': crontab(hour=4, minute=17),

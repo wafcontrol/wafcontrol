@@ -76,6 +76,8 @@ APP_VERSION = '1.1.0'
 WAFCONTROL_ACME_SERVER = env('WAFCONTROL_ACME_SERVER', default='')
 WAFCONTROL_CERTBOT = env('WAFCONTROL_CERTBOT', default='')
 WAFCONTROL_CERTBOT_DIR = env('WAFCONTROL_CERTBOT_DIR', default='/etc/letsencrypt')
+# GeoLite2 download URL (MaxMind's by default).
+WAFCONTROL_GEOIP_URL = env('WAFCONTROL_GEOIP_URL', default='')
 
 ROOT_URLCONF = 'WafControl.urls'
 

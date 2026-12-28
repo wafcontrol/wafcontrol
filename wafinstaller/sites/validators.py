@@ -381,3 +381,49 @@ def validate_snippet(text: str) -> str:
     if errors:
         raise ValidationError(errors)
     return text
+
+
+# ---------------------------------------------------------------- client IP header
+
+CLIENT_IP_HEADERS = ("X-Forwarded-For", "X-Real-IP", "CF-Connecting-IP", "True-Client-IP")
+MAX_TRUSTED_PROXIES = 100
+
+# https://www.cloudflare.com/ips/ (check there if Cloudflare adds ranges).
+CLOUDFLARE_RANGES = (
+    "173.245.48.0/20", "103.21.244.0/22", "103.22.200.0/22", "103.31.4.0/22", "141.101.64.0/18",
+    "108.162.192.0/18", "190.93.240.0/20", "188.114.96.0/20", "197.234.240.0/22", "198.41.128.0/17",
+    "162.158.0.0/15", "104.16.0.0/13", "104.24.0.0/14", "172.64.0.0/13", "131.0.72.0/22",
+    "2400:cb00::/32", "2606:4700::/32", "2803:f800::/32", "2405:b500::/32", "2405:8100::/32",
+    "2a06:98c0::/29", "2c0f:f248::/32",
+)
+
+
+def validate_client_ip(header: str, proxies_text: str) -> List[str]:
+    """The header nginx takes the visitor's IP from, and the proxies allowed to set it.
+
+    Without a trusted-proxy list anyone could send the header and pick their own IP, which
+    would get around IP and Geo lists, so a header always needs at least one trusted range.
+    """
+    header = (header or "").strip()
+    proxies = []
+    for raw in re.split(r"[\s,]+", (proxies_text or "").strip()):
+        if not raw:
+            continue
+        try:
+            net = ipaddress.ip_network(raw, strict=False)
+        except ValueError:
+            raise ValidationError(f"Trusted proxies: '{raw}' is not an IP address or CIDR range.")
+        if net.prefixlen == 0:
+            raise ValidationError("Trusted proxies: trusting every address would let anyone fake their IP.")
+        value = str(net.network_address) if net.num_addresses == 1 else str(net)
+        if value not in proxies:
+            proxies.append(value)
+    if not header:
+        return []
+    if header not in CLIENT_IP_HEADERS:
+        raise ValidationError("Unknown client IP header.")
+    if not proxies:
+        raise ValidationError("Enter the proxies or load balancers that send this header (IP or CIDR).")
+    if len(proxies) > MAX_TRUSTED_PROXIES:
+        raise ValidationError(f"Trusted proxies: at most {MAX_TRUSTED_PROXIES} entries.")
+    return proxies

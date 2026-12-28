@@ -19,12 +19,12 @@
                             <a href="{% url 'wafinstaller:ip_lists' %}" class="btn btn-sm btn-secondary align-self-center">Back</a>
                         </div>
                         <div class="iq-card-body">
-                            <form method="post" novalidate>
+                            <form method="post" enctype="multipart/form-data" novalidate>
                                 {% csrf_token %}
                                 {% for error in form.non_field_errors %}<div class="alert alert-danger">{{ error }}</div>{% endfor %}
 
                                 {% for field in form %}
-                                    {% if field.name != 'countries' and field.name != 'entries' %}
+                                    {% if field.name != 'countries' and field.name != 'entries' and field.name != 'import_file' and field.name != 'source_url' %}
                                         <div class="form-group">
                                             <label for="{{ field.id_for_label }}">{{ field.label }}</label>
                                             {{ field }}
@@ -37,12 +37,20 @@
                                 <div id="geo-section" class="form-group">
                                     <label>Countries</label>
                                     {% if form.geo_available %}
+                                        <div id="countryChips" class="mb-2" style="min-height: 32px;"></div>
+                                        <div class="d-flex flex-wrap align-items-center mb-2" style="gap: 6px;">
+                                            <span class="small text-muted mr-1">Add a continent:</span>
+                                            {% for code, name in continents %}
+                                                <button type="button" class="btn btn-sm btn-outline-primary" data-continent-add="{{ code }}">{{ name }}</button>
+                                            {% endfor %}
+                                            <button type="button" class="btn btn-sm btn-outline-secondary ml-auto" id="countryClear">Clear all</button>
+                                        </div>
                                         <input type="text" id="countryFilter" class="form-control form-control-sm mb-2"
-                                               placeholder="Filter countries (name or code)...">
+                                               placeholder="Search countries by name or code...">
                                         <div id="countryBox" class="border rounded p-2" style="max-height: 280px; overflow-y: auto;">
                                             <div class="row">
                                                 {% for choice in form.countries %}
-                                                    <div class="col-md-6 country-item">
+                                                    <div class="col-md-6 country-item" data-code="{{ choice.data.value }}">
                                                         <div class="form-check">
                                                             {{ choice.tag }}
                                                             <label class="form-check-label" for="{{ choice.id_for_label }}">
@@ -53,8 +61,10 @@
                                                 {% endfor %}
                                             </div>
                                         </div>
-                                        <small class="form-text text-muted"><span id="countryCount">0</span> selected.
-                                            Ranges come from the bundled GeoLite2 database.</small>
+                                        <small class="form-text text-muted"><span id="countryCount">0</span> countries,
+                                            about <span id="rangeCount">0</span> IP ranges.
+                                            Ranges come from the GeoLite2 database (see IP Lists &gt; GeoIP database).</small>
+                                        {{ country_details|json_script:"country-details" }}
                                     {% elif geo_available %}
                                         <div class="alert alert-info mb-0">The GeoIP country index is being prepared
                                             (about 30 seconds, once). Refresh this page in a moment.</div>
@@ -72,7 +82,23 @@
                                     {{ form.entries }}
                                     {% for error in form.entries.errors %}<div class="text-danger small">{{ error }}</div>{% endfor %}
                                     <small class="text-muted d-block">One IPv4/IPv6 address or CIDR range per line.
-                                        Text after <code>#</code> is kept as a comment. Duplicates are removed.</small>
+                                        Text after <code>#</code> is kept as a comment. Duplicates, and entries inside a
+                                        wider range already listed, are removed.</small>
+                                </div>
+                                <div class="form-group">
+                                    <label for="{{ form.import_file.id_for_label }}">{{ form.import_file.label }}</label>
+                                    <input type="file" name="import_file" id="{{ form.import_file.id_for_label }}" class="form-control-file" accept=".txt,.csv,.list,.conf,text/plain">
+                                    <small class="form-text text-muted">{{ form.import_file.help_text }}</small>
+                                    {% for error in form.import_file.errors %}<div class="text-danger small">{{ error }}</div>{% endfor %}
+                                </div>
+                                <div class="form-group ip-only">
+                                    <label for="{{ form.source_url.id_for_label }}">{{ form.source_url.label }}</label>
+                                    {{ form.source_url }}
+                                    <small class="form-text text-muted">A public blocklist (one IP or CIDR per line, comments
+                                        with <code>#</code> or <code>;</code>), e.g. a FireHOL or Spamhaus DROP list. It is
+                                        downloaded on save and again every 6 hours, and added to the entries above. If a
+                                        download fails, the last good copy stays in use.</small>
+                                    {% for error in form.source_url.errors %}<div class="text-danger small">{{ error }}</div>{% endfor %}
                                 </div>
                                 <button type="submit" class="btn btn-primary">Save &amp; Apply</button>
                             </form>
@@ -82,6 +108,28 @@
 
                 {% if not is_new %}
                     <div class="col-lg-6">
+                        {% if ip_list.has_source %}
+                            <div class="iq-card">
+                                <div class="iq-card-header d-flex justify-content-between">
+                                    <div class="iq-header-title"><h4 class="card-title">Feed</h4></div>
+                                    <form method="post" action="{% url 'wafinstaller:ip_lists_refresh_feeds' %}" class="align-self-center">
+                                        {% csrf_token %}
+                                        <input type="hidden" name="list_id" value="{{ ip_list.pk }}">
+                                        <input type="hidden" name="next" value="{{ request.path }}">
+                                        <button type="submit" class="btn btn-sm btn-outline-primary">Refresh now</button>
+                                    </form>
+                                </div>
+                                <div class="iq-card-body small">
+                                    <p class="mb-1"><code style="word-break: break-all;">{{ ip_list.source_url }}</code></p>
+                                    <p class="mb-1">{{ ip_list.source_count }} entries, last downloaded
+                                        {{ ip_list.source_updated_at|date:"Y-m-d H:i"|default:"never" }}.</p>
+                                    {% if ip_list.source_error %}
+                                        <div class="alert alert-danger mb-0 mt-2">Last download failed: {{ ip_list.source_error }}<br>
+                                            The previous entries are still in use.</div>
+                                    {% endif %}
+                                </div>
+                            </div>
+                        {% endif %}
                         <div class="iq-card">
                             <div class="iq-card-header">
                                 <div class="iq-header-title">
@@ -109,26 +157,58 @@
             const kind = document.getElementById("{{ form.kind.id_for_label }}");
             const geo = document.getElementById("geo-section");
             const geoOnly = document.querySelectorAll(".geo-only");
+            const ipOnly = document.querySelectorAll(".ip-only");
             function toggle() {
                 const isGeo = kind.value === "geo";
                 geo.style.display = isGeo ? "" : "none";
                 geoOnly.forEach(el => el.style.display = isGeo ? "" : "none");
+                ipOnly.forEach(el => el.style.display = isGeo ? "none" : "");
             }
             kind.addEventListener("change", toggle);
             toggle();
 
             const box = document.getElementById("countryBox");
             if (!box) return;
-            const count = document.getElementById("countryCount");
-            const update = () => count.textContent = box.querySelectorAll("input:checked").length;
+            const details = {};
+            JSON.parse(document.getElementById("country-details").textContent)
+                .forEach(c => details[c.code] = c);
+            const chips = document.getElementById("countryChips");
+            const inputs = () => Array.from(box.querySelectorAll("input[type=checkbox]"));
+            function update() {
+                const checked = inputs().filter(i => i.checked);
+                document.getElementById("countryCount").textContent = checked.length;
+                document.getElementById("rangeCount").textContent =
+                    checked.reduce((n, i) => n + ((details[i.value] || {}).ranges || 0), 0).toLocaleString();
+                chips.innerHTML = "";
+                if (!checked.length) {
+                    chips.innerHTML = '<span class="small text-muted">No country selected yet.</span>';
+                }
+                checked.forEach(i => {
+                    const chip = document.createElement("span");
+                    chip.className = "badge badge-primary mr-1 mb-1 p-2";
+                    chip.style.cursor = "pointer";
+                    chip.title = "Remove";
+                    chip.textContent = ((details[i.value] || {}).name || i.value) + " (" + i.value + ") \u00d7";
+                    chip.addEventListener("click", () => { i.checked = false; update(); });
+                    chips.appendChild(chip);
+                });
+            }
             box.addEventListener("change", update);
-            update();
+            document.querySelectorAll("[data-continent-add]").forEach(btn => btn.addEventListener("click", () => {
+                const code = btn.getAttribute("data-continent-add");
+                inputs().forEach(i => { if ((details[i.value] || {}).continent === code) i.checked = true; });
+                update();
+            }));
+            document.getElementById("countryClear").addEventListener("click", () => {
+                inputs().forEach(i => i.checked = false); update();
+            });
             document.getElementById("countryFilter").addEventListener("input", function () {
                 const q = this.value.trim().toLowerCase();
                 box.querySelectorAll(".country-item").forEach(el => {
                     el.style.display = !q || el.textContent.toLowerCase().includes(q) ? "" : "none";
                 });
             });
+            update();
         })();
     </script>
 {% endblock %}

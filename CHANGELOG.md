@@ -30,6 +30,32 @@
   renewal), and the Sites list shows each certificate's expiry. Needs certbot (`apt install certbot`), port 80
   and every domain pointing to the server; wildcards are refused (they need DNS validation). Optional settings:
   `WAFCONTROL_ACME_SERVER` (e.g. Let's Encrypt staging), `WAFCONTROL_CERTBOT`, `WAFCONTROL_CERTBOT_DIR`.
+- **IP and Geo lists, improved**:
+  - Country picker with selected countries shown as removable chips, "add a continent" buttons, Clear all, search,
+    and the number of IP ranges the selection adds.
+  - Entries inside a wider range already in the list (e.g. `10.0.0.5` with `10.0.0.0/8`) are removed on save,
+    with a note saying which. A text file (up to 2 MB) can be imported into a list.
+  - Feeds: an IP list can follow a URL with one IP or CIDR per line (FireHOL, Spamhaus DROP, ...). It is
+    downloaded on save, every 6 hours (`refresh_ip_list_feeds`) and with Refresh now. A failed download keeps the
+    last good entries and shows the error. Downloads are limited to 10 MB and 200,000 entries; link-local
+    addresses (cloud metadata services) are refused.
+  - The lists page shows which managed sites use each list and the feed status, and can be filtered.
+  - Check an IP: an address's country, the lists that contain it and, for each managed site, whether it is
+    allowed or which list blocks it.
+  - GeoIP database: the installed database's type and build date (marked outdated after 60 days), upload of a new
+    `.mmdb` (checked before it replaces the current one), and automatic updates from MaxMind with an account ID
+    and license key (key stored encrypted; checked daily by `update_geoip_database`). Geo lists are rebuilt
+    after every new database. `WAFCONTROL_GEOIP_URL` overrides the download URL.
+  - nginx warns when an IP list has more than 5,000 entries (they are checked one by one).
+- **Client IP header for managed sites**: for a site behind a CDN or load balancer, choose the header that
+  carries the visitor's IP (X-Forwarded-For, X-Real-IP, CF-Connecting-IP or True-Client-IP) and the trusted
+  proxies that may send it ("Use Cloudflare's IP ranges" fills them in). The site config gets
+  `set_real_ip_from`, `real_ip_header` and `real_ip_recursive on`, so IP lists, Geo lists, ModSecurity and the
+  attack log use the visitor's IP. A header without trusted proxies, or trusting every address, is refused:
+  otherwise anyone could fake their IP and get around the lists.
+- Update for both: run `python manage.py makemigrations wafinstaller && python manage.py migrate` (new fields on
+  IP lists and sites). To upload a GeoIP database through the panel, allow larger requests in the panel's nginx
+  server block: `client_max_body_size 32m;` (new installs get it from the installer).
 - **Scheduled email reports (PDF)**: Reports page to create reports sent every N hours, days, weeks or months,
   starting at a chosen time in a chosen time zone. Each report covers the period that just ended: totals, attacks
   over time, status and severity, top IPs, countries, rules, hosts and URIs, and the latest serious attacks.
