@@ -11,6 +11,7 @@ from django.utils import timezone
 from django.views import View
 
 from wafinstaller.models import Attack, Site
+from wafinstaller.sites.acme import RENEW_BEFORE
 from wafinstaller.sites.forms import SiteForm
 from wafinstaller.sites.service import SiteConfigError, SiteConfigService, SiteInventory
 
@@ -63,8 +64,11 @@ class SiteListView(SiteMixin, View):
         counts = self._attack_counts(sites)
         rows = []
         for site in sites:
+            expires = service.acme.expires_at(site) if site.uses_letsencrypt else None
             rows.append({
                 "site": site,
+                "cert_expires": expires,
+                "cert_due": bool(expires) and expires - timezone.now() < RENEW_BEFORE,
                 "attacks": sum(counts.get(d, 0) for d in site.domain_list),
                 "drifted": site.enabled and service.is_drifted(site),
                 "missing": site.enabled and site.applied_hash and service.current(site) is None,
@@ -128,8 +132,11 @@ class SiteFormView(SiteMixin, View):
 
     def _render(self, request, form, site, preview=None):
         service = SiteConfigService()
+        has_cert = site is not None and site.pk and site.uses_letsencrypt
         return render(request, self.template_name, {
             "form": form, "site": site, "is_new": site is None, "preview": preview,
+            "cert_expires": service.acme.expires_at(site) if has_cert else None,
+            "cert_names": service.acme.names(site) if has_cert else [],
             "file_path": service.path_for(site) if site else "",
             "nginx_installed": service.manager.is_installed(),
         })

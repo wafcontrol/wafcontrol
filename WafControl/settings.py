@@ -71,6 +71,12 @@ MIDDLEWARE = [
 # WafControl release shown in the panel (sidebar + footer)
 APP_VERSION = '1.1.0'
 
+# Managed sites: Let's Encrypt through certbot. Empty server = Let's Encrypt production;
+# for tests use https://acme-staging-v02.api.letsencrypt.org/directory.
+WAFCONTROL_ACME_SERVER = env('WAFCONTROL_ACME_SERVER', default='')
+WAFCONTROL_CERTBOT = env('WAFCONTROL_CERTBOT', default='')
+WAFCONTROL_CERTBOT_DIR = env('WAFCONTROL_CERTBOT_DIR', default='/etc/letsencrypt')
+
 ROOT_URLCONF = 'WafControl.urls'
 
 TEMPLATES = [

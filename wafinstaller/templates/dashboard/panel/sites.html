@@ -68,7 +68,12 @@ python manage.py migrate</pre>
                                                 {% endif %}
                                             </td>
                                             <td>
-                                                {% if s.has_tls %}<span class="badge badge-success">HTTPS</span>{% if s.force_https %}<small class="text-muted d-block">HTTP redirects</small>{% endif %}
+                                                {% if s.has_tls %}<span class="badge badge-success">HTTPS</span>
+                                                    {% if s.uses_letsencrypt %}
+                                                        {% if row.cert_expires %}<small class="d-block {% if row.cert_due %}text-warning{% else %}text-muted{% endif %}" title="Let's Encrypt certificate, renewed automatically">LE until {{ row.cert_expires|date:"Y-m-d" }}</small>
+                                                        {% else %}<small class="d-block text-danger">no certificate yet</small>{% endif %}
+                                                    {% endif %}
+                                                    {% if s.force_https %}<small class="text-muted d-block">HTTP redirects</small>{% endif %}
                                                 {% else %}<span class="badge badge-light">HTTP</span>{% endif %}
                                             </td>
                                             <td>

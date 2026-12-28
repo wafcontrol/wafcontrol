@@ -185,8 +185,10 @@ class Site(models.Model):
     TYPE_CHOICES = [(TYPE_PROXY, "Reverse proxy"), (TYPE_STATIC, "Static files"), (TYPE_REDIRECT, "Redirect")]
 
     TLS_NONE = "none"
+    TLS_LETSENCRYPT = "letsencrypt"
     TLS_FILES = "files"
-    TLS_CHOICES = [(TLS_NONE, "HTTP only"), (TLS_FILES, "HTTPS with certificate files")]
+    TLS_CHOICES = [(TLS_NONE, "HTTP only"), (TLS_LETSENCRYPT, "HTTPS with Let's Encrypt (automatic)"),
+                   (TLS_FILES, "HTTPS with my own certificate files")]
 
     WAF_ON = "on"
     WAF_DETECTION = "detection"
@@ -208,7 +210,7 @@ class Site(models.Model):
     redirect_keep_path = models.BooleanField(default=True)
 
     http_port = models.PositiveIntegerField(default=80)
-    tls_mode = models.CharField(max_length=8, choices=TLS_CHOICES, default=TLS_NONE)
+    tls_mode = models.CharField(max_length=12, choices=TLS_CHOICES, default=TLS_NONE)
     https_port = models.PositiveIntegerField(default=443)
     certificate_path = models.CharField(max_length=255, blank=True)
     certificate_key_path = models.CharField(max_length=255, blank=True)
@@ -245,4 +247,8 @@ class Site(models.Model):
 
     @property
     def has_tls(self):
-        return self.tls_mode == self.TLS_FILES
+        return self.tls_mode in (self.TLS_FILES, self.TLS_LETSENCRYPT)
+
+    @property
+    def uses_letsencrypt(self):
+        return self.tls_mode == self.TLS_LETSENCRYPT

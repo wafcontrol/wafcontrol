@@ -57,9 +57,22 @@
                                     <div class="col-md-3">{% include 'dashboard/panel/_site_field.html' with field=form.http_port %}</div>
                                     <div class="col-md-3" data-tls>{% include 'dashboard/panel/_site_field.html' with field=form.https_port %}</div>
                                 </div>
-                                <div data-tls>
+                                <div data-tls-mode="letsencrypt">
+                                    <p class="small text-muted">WafControl asks Let's Encrypt for a free certificate when
+                                        you apply, and renews it automatically every day it is due (30 days before it
+                                        expires). Every domain must point to this server, and port 80 must be reachable
+                                        from the internet.</p>
+                                    {% if cert_expires %}
+                                        <p class="small mb-2">Current certificate: valid until
+                                            <strong>{{ cert_expires|date:"Y-m-d" }}</strong>{% if cert_names %} for {{ cert_names|join:", " }}{% endif %}.</p>
+                                    {% endif %}
+                                    {% include 'dashboard/panel/_site_field.html' with field=form.acme_email %}
+                                </div>
+                                <div data-tls-mode="files">
                                     {% include 'dashboard/panel/_site_field.html' with field=form.certificate_path %}
                                     {% include 'dashboard/panel/_site_field.html' with field=form.certificate_key_path %}
+                                </div>
+                                <div data-tls>
                                     {% include 'dashboard/panel/_site_field.html' with field=form.force_https %}
                                 </div>
                             </div>
@@ -104,6 +117,9 @@
                                 {% if preview.error %}
                                     <div class="alert alert-danger small" style="white-space: pre-wrap;">{{ preview.error }}</div>
                                 {% elif preview %}
+                                    {% if preview.certificate_note %}
+                                        <div class="alert alert-info small mb-2">{{ preview.certificate_note }}</div>
+                                    {% endif %}
                                     {% if preview.drifted %}
                                         <div class="alert alert-warning small mb-2">The file on disk was edited outside the panel.
                                             Applying replaces those edits (shown as removed lines below).</div>
@@ -173,7 +189,10 @@
                     el.style.display = el.getAttribute('data-site-type') === type.value ? '' : 'none';
                 });
                 document.querySelectorAll('[data-tls]').forEach(function (el) {
-                    el.style.display = tls.value === 'files' ? '' : 'none';
+                    el.style.display = tls.value !== 'none' ? '' : 'none';
+                });
+                document.querySelectorAll('[data-tls-mode]').forEach(function (el) {
+                    el.style.display = el.getAttribute('data-tls-mode') === tls.value ? '' : 'none';
                 });
             }
             type.addEventListener('change', sync);

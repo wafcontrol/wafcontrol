@@ -30,6 +30,10 @@ app.conf.beat_schedule = {
         'task': 'wafinstaller.tasks.delete_old_attacks',
         'schedule': crontab(hour=3, minute=0),
     },
+    'renew-site-certificates-daily': {
+        'task': 'wafinstaller.tasks.renew_site_certificates',
+        'schedule': crontab(hour=4, minute=17),
+    },
     'send-due-reports-every-5-minutes': {
         'task': 'wafinstaller.tasks.send_due_reports',
         'schedule': crontab(minute='*/5'),

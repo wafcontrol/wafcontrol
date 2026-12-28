@@ -5,6 +5,7 @@ import hashlib
 import os
 import re
 import tempfile
+import time
 from contextlib import contextmanager
 from dataclasses import dataclass
 from typing import Iterable, List, Optional
@@ -12,6 +13,7 @@ from typing import Iterable, List, Optional
 from django.utils import timezone
 
 from wafinstaller.helper.server_conf import NginxConfManager, ServerConfManager
+from wafinstaller.sites.acme import EMAIL_SETTING, AcmeError, LetsEncryptClient
 from wafinstaller.sites.renderer import NginxSiteRenderer, SiteRenderer, SiteRenderError
 
 FILE_PREFIX = "wafc-site-"
@@ -34,6 +36,7 @@ class Preview:
     current: Optional[str]
     diff: str
     drifted: bool
+    certificate_note: str = ""
 
     @property
     def changed(self) -> bool:
@@ -62,11 +65,14 @@ def config_lock(path: str = LOCK_PATH):
 class SiteConfigService:
     """Applies Sites to one web server (nginx for now)."""
 
+    RELOAD_WAIT = 1.0
+
     def __init__(self, manager: Optional[ServerConfManager] = None, renderer: Optional[SiteRenderer] = None,
-                 lock_path: str = LOCK_PATH):
+                 lock_path: str = LOCK_PATH, acme: Optional[LetsEncryptClient] = None):
         self.manager = manager or NginxConfManager()
         self.renderer = renderer or NginxSiteRenderer()
         self.lock_path = lock_path
+        self.acme = acme or LetsEncryptClient()
 
     # ---------- read ----------
 
@@ -80,13 +86,16 @@ class SiteConfigService:
         with open(path) as f:
             return f.read()
 
-    def render(self, site, ip_lists: Optional[Iterable] = None) -> str:
+    def render(self, site, ip_lists: Optional[Iterable] = None, bootstrap: bool = False) -> str:
         if ip_lists is None:
             ip_lists = site.ip_lists.all() if site.pk else []
         try:
-            return self.renderer.render(site, ip_lists)
+            return self.renderer.render(site, ip_lists, bootstrap=bootstrap)
         except SiteRenderError as e:
             raise SiteConfigError(str(e)) from e
+
+    def needs_certificate(self, site) -> bool:
+        return site.enabled and site.uses_letsencrypt and not self.acme.covers(site)
 
     def is_drifted(self, site, current: Optional[str] = None) -> bool:
         """True when the file exists but is not what WafControl last wrote."""
@@ -106,8 +115,12 @@ class SiteConfigService:
             fromfile=f"{name} (on disk)" if current is not None else "(no file yet)",
             tofile=f"{name} (new)" if content else "(file removed: site disabled)",
         ))
+        note = ""
+        if self.needs_certificate(site):
+            note = (f"On apply, a Let's Encrypt certificate is requested for {', '.join(site.domain_list)}. "
+                    f"Every domain must point to this server and port {site.http_port} must be reachable.")
         return Preview(content=content, current=current, diff=diff,
-                       drifted=bool(site.pk) and self.is_drifted(site, current))
+                       drifted=bool(site.pk) and self.is_drifted(site, current), certificate_note=note)
 
     # ---------- write ----------
 
@@ -130,16 +143,16 @@ class SiteConfigService:
                 raise SiteDriftError(
                     "The file on disk was edited outside the panel since WafControl last wrote it. "
                     "Review the difference and tick 'Overwrite manual changes' to replace it.")
-            if content == current:
+            notes = []
+            if self.needs_certificate(site):
+                notes.append(self._obtain_certificate(site, current))
+            if content == current and not notes:
                 message = "No change to the config file."
             else:
-                self._write(site, content)
-                ok, output = self.manager.test_config()
-                if not ok:
-                    self._write(site, current)
-                    raise SiteConfigError(f"{self.manager.label} config test failed, nothing was changed:\n"
-                                          f"{self._trim(output)}")
+                # After issuing, reload even if the file is unchanged: nginx still runs the bootstrap config.
+                self._write_tested(site, content, current)
                 message = self.manager.reload()
+            message = " ".join(notes + [message])
         site.applied_hash = sha256(content) if content else ""
         site.applied_at = timezone.now()
         if site.pk:
@@ -163,6 +176,38 @@ class SiteConfigService:
             return self.manager.reload()
 
     # ---------- internals ----------
+
+    def _write_tested(self, site, content: Optional[str], previous: Optional[str]) -> None:
+        """Write, run the config test, and restore `previous` if it fails."""
+        self._write(site, content)
+        ok, output = self.manager.test_config()
+        if not ok:
+            self._write(site, previous)
+            raise SiteConfigError(f"{self.manager.label} config test failed, nothing was changed:\n"
+                                  f"{self._trim(output)}")
+
+    def _obtain_certificate(self, site, previous: Optional[str]) -> str:
+        """Serve the challenge over HTTP (bootstrap config), ask Let's Encrypt, then put back `previous`.
+
+        The caller then writes the full HTTPS config. On any failure the previous file is back
+        in place and nginx reloaded, so the site is exactly as it was before.
+        """
+        if not self.acme.is_available():
+            raise SiteConfigError("certbot is not installed on this server. Install it (e.g. apt install certbot) "
+                                  "or use your own certificate files.")
+        self._write_tested(site, self.render(site, bootstrap=True), previous)
+        self.manager.reload()
+        time.sleep(self.RELOAD_WAIT)  # `nginx -s reload` returns before the new workers serve requests
+        try:
+            from wafinstaller.models import AppSetting
+            email = AppSetting.objects.filter(key=EMAIL_SETTING).values_list("value", flat=True).first() or ""
+            note = self.acme.obtain(site, email=email)
+        except AcmeError as e:
+            self._write(site, previous)
+            self.manager.reload()
+            raise SiteConfigError(str(e)) from e
+        self._write(site, previous)
+        return note
 
     def _write(self, site, content: Optional[str]) -> None:
         path = self.path_for(site)

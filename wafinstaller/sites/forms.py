@@ -2,8 +2,9 @@ import os
 
 from django import forms
 
-from wafinstaller.models import IpList, Site
+from wafinstaller.models import AppSetting, IpList, Site
 from wafinstaller.sites import validators
+from wafinstaller.sites.acme import EMAIL_SETTING, LetsEncryptClient
 from wafinstaller.sites.service import SiteInventory
 
 LETSENCRYPT_LIVE = "/etc/letsencrypt/live"
@@ -35,7 +36,7 @@ class SiteForm(forms.ModelForm):
             "name": "Used in the config file name (wafc-site-&lt;name&gt;.conf). Lowercase letters, digits and '-'.",
             "domains": "One per line. The first is the primary domain. <code>*.example.com</code> matches subdomains.",
             "backends": "One per line, e.g. <code>http://127.0.0.1:8080</code>. Several backends share the load.",
-            "certificate_path": "Leave both empty to use Let's Encrypt's files for the primary domain "
+            "certificate_path": "Leave both empty to use certbot's files for the primary domain "
                                 "(<code>/etc/letsencrypt/live/&lt;domain&gt;/</code>).",
             "ip_lists": "Deny lists block their IPs; with an allow list, only its IPs can reach the site.",
             "max_body_mb": "0 means no limit.",
@@ -52,9 +53,16 @@ class SiteForm(forms.ModelForm):
             "ip_lists": forms.CheckboxSelectMultiple,
         }
 
-    def __init__(self, *args, inventory=None, **kwargs):
+    acme_email = forms.EmailField(
+        required=False, label="Email for Let's Encrypt (optional)",
+        help_text="Let's Encrypt writes here before a certificate expires. Shared by all sites.")
+
+    def __init__(self, *args, inventory=None, acme=None, **kwargs):
         super().__init__(*args, **kwargs)
         self.inventory = inventory or SiteInventory()
+        self.acme = acme or LetsEncryptClient()
+        self.fields["acme_email"].initial = (
+            AppSetting.objects.filter(key=EMAIL_SETTING).values_list("value", flat=True).first() or "")
         self.fields["ip_lists"].queryset = IpList.objects.order_by("kind", "name")
         self.fields["ip_lists"].label_from_instance = self._list_label
         for name, field in self.fields.items():
@@ -117,10 +125,13 @@ class SiteForm(forms.ModelForm):
         elif site_type == Site.TYPE_REDIRECT:
             self._field("redirect_to", validators.validate_redirect_url, required="Enter the URL to redirect to.")
 
-        if data.get("tls_mode") == Site.TLS_FILES:
+        tls_mode = data.get("tls_mode")
+        if tls_mode == Site.TLS_FILES:
             self._clean_certificates(data)
-            if data.get("http_port") and data.get("http_port") == data.get("https_port"):
-                self.add_error("https_port", "The HTTPS port must differ from the HTTP port.")
+        elif tls_mode == Site.TLS_LETSENCRYPT:
+            self._clean_letsencrypt(data)
+        if tls_mode != Site.TLS_NONE and data.get("http_port") and data.get("http_port") == data.get("https_port"):
+            self.add_error("https_port", "The HTTPS port must differ from the HTTP port.")
 
         self._clean_domain_conflicts(data.get("domains") or "")
         self._clean_lists(data.get("ip_lists") or [])
@@ -145,6 +156,24 @@ class SiteForm(forms.ModelForm):
                 self.add_error(field, f"{label} file not found: {path}. Create it first "
                                       f"(e.g. certbot certonly --webroot) or enter another path.")
             data[field] = path
+
+    def _clean_letsencrypt(self, data):
+        if not self.acme.is_available():
+            self.add_error("tls_mode", "certbot is not installed on this server (e.g. apt install certbot). "
+                                       "Install it, or use your own certificate files.")
+        wildcards = [d for d in (data.get("domains") or "").split() if d.startswith("*.")]
+        if wildcards:
+            self.add_error("domains", f"Let's Encrypt cannot validate {', '.join(wildcards)} over HTTP "
+                                      f"(wildcards need DNS validation). Use your own certificate files.")
+        if data.get("http_port") and data["http_port"] != 80:
+            self.add_error("http_port", "Let's Encrypt checks the domain on port 80: keep the HTTP port at 80.")
+
+    def save(self, commit=True):
+        site = super().save(commit=commit)
+        email = self.cleaned_data.get("acme_email") or ""
+        if commit and site.uses_letsencrypt and email != self.fields["acme_email"].initial:
+            AppSetting.objects.update_or_create(key=EMAIL_SETTING, defaults={"value": email})
+        return site
 
     def _clean_domain_conflicts(self, domains_text):
         domains = set(domains_text.split())

@@ -520,3 +520,19 @@ def send_due_reports():
     except (ProgrammingError, OperationalError) as e:
         # The report table does not exist until `migrate` is run after an update.
         return f"reports skipped: {e.__class__.__name__}"
+
+
+@shared_task
+def renew_site_certificates():
+    """Renew Let's Encrypt certificates of managed sites that are due (certbot skips the others)."""
+    from wafinstaller.models import Site
+    from wafinstaller.sites.acme import AcmeError, LetsEncryptClient
+    try:
+        if not Site.objects.filter(tls_mode=Site.TLS_LETSENCRYPT).exists():
+            return "No Let's Encrypt sites."
+        return LetsEncryptClient(timeout=900).renew()  # certbot first waits up to 8 min on purpose
+    except AcmeError as e:
+        logger.warning("Certificate renewal failed: %s", e)
+        return str(e)
+    except Exception as e:  # table missing before migrate, etc.
+        return f"skipped: {e}"

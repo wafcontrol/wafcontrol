@@ -15,6 +15,15 @@
   confirmation, and hand-written files are never overwritten. Hand-written configs keep working and stay editable
   in Nginx Config; generated files are shown there as read-only. An IP list used by a site cannot be deleted.
   Update: run `python manage.py makemigrations wafinstaller && python manage.py migrate`.
+- **Let's Encrypt for managed sites**: choose "HTTPS with Let's Encrypt (automatic)" and Apply requests the
+  certificate. WafControl first writes an HTTP-only config that serves `/.well-known/acme-challenge/` from
+  `/var/lib/wafcontrol/acme` (WAF off and IP/Geo lists bypassed for that path only), runs `certbot certonly
+  --webroot` (certbot never edits nginx files), then writes the HTTPS config. If validation fails, the previous
+  file is restored and nothing is saved; the error shows Let's Encrypt's reason. The HTTP redirect keeps answering
+  challenges, so renewals work. A daily task renews due certificates (`certbot renew`, nginx reloaded after a
+  renewal), and the Sites list shows each certificate's expiry. Needs certbot (`apt install certbot`), port 80
+  and every domain pointing to the server; wildcards are refused (they need DNS validation). Optional settings:
+  `WAFCONTROL_ACME_SERVER` (e.g. Let's Encrypt staging), `WAFCONTROL_CERTBOT`, `WAFCONTROL_CERTBOT_DIR`.
 - **Scheduled email reports (PDF)**: Reports page to create reports sent every N hours, days, weeks or months,
   starting at a chosen time in a chosen time zone. Each report covers the period that just ended: totals, attacks
   over time, status and severity, top IPs, countries, rules, hosts and URIs, and the latest serious attacks.
