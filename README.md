@@ -7,7 +7,7 @@ It simplifies installation, configuration, and operation of CRS and ModSecurity,
 
 WAFControl integrates rule management, attack monitoring, and configuration control into one centralized platform, making it easier to maintain strong web application security with reduced complexity.
 
-![Attack](https://raw.githubusercontent.com/OWASP/www-project-wafcontrol/refs/heads/main/assets/images/crs.png)
+![WAFControl dashboard](docs/images/dashboard.png)
 
 ## How To Use
 
@@ -100,6 +100,16 @@ To try it first without hitting Let's Encrypt's rate limits, add this line to `.
 ```bash
 WAFCONTROL_ACME_SERVER=https://acme-staging-v02.api.letsencrypt.org/directory
 ```
+
+## Screenshots
+
+| Attacks | Sites |
+|---|---|
+| ![Detected WAF attacks](docs/images/attacks.png) | ![Managed sites with Let's Encrypt certificates](docs/images/sites.png) |
+
+**Editing a site:** the form on the left, and on the right the change to the generated nginx file, shown before it is applied.
+
+![Editing a managed site with the config preview](docs/images/site-form.png)
 
 ## WAFControl Resources
 - [OWASP WAFControl Project Site](https://wafcontrol.org/)

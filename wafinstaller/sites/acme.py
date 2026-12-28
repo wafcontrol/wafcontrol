@@ -129,8 +129,14 @@ class LetsEncryptClient:
     @staticmethod
     def explain(output: str) -> str:
         """Keep the lines of certbot's output that say why validation failed."""
-        keep = [line.strip() for line in output.splitlines()
-                if re.match(r"\s*(Domain|Type|Detail|Hint|Error|An unexpected error)", line)]
+        lines = output.splitlines()
+        keep = []
+        for i, line in enumerate(lines):
+            if re.match(r"\s*(Domain|Type|Detail|Hint|Error)", line):
+                keep.append(line.strip())
+            elif line.strip().startswith("An unexpected error occurred"):
+                # certbot prints the cause on the next line
+                keep += [l.strip() for l in lines[i:i + 2] if l.strip()]
         hint = ("Check that every domain points to this server and that port 80 is reachable "
                 "from the internet.")
         text = "\n".join(keep) if keep else "\n".join(output.splitlines()[-6:])
