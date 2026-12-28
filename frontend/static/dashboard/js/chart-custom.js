@@ -257,7 +257,7 @@ options = {
 			show: !1
 		}
 	},
-	colors: ["#ff7750", "#4e37b2"],
+	colors: ["#ff7750", "#1f5ea8"],
 	plotOptions: {
 		bar: {
 			horizontal: !1,
@@ -585,7 +585,7 @@ var chart11 = {
 		name: "Total Visits",
 		data: [87, 57, 74, 99, 75, 38, 62, 47, 82, 56, 45, 47]
 	}],
-	colors: ["#4e37b2", "#1ee2ac", "#1ee2ac"],
+	colors: ["#1f5ea8", "#1ee2ac", "#1ee2ac"],
 	legend: {
 		show: !1
 	},
@@ -754,7 +754,7 @@ var option13 = {
 	fill: {
 		type: "gradient"
 	},
-	colors: ["#4e37b2", "#ff7750", "#1ee2ac"],
+	colors: ["#1f5ea8", "#ff7750", "#1ee2ac"],
 	series: [44, 55, 67],
 	stroke: {
 		lineCap: "round"
@@ -823,7 +823,7 @@ var option15 = {
 	dataLabels: {
 		enabled: !1
 	},
-	colors: ["#4e37b2", "#1ee2ac", "#1ee2ac"],
+	colors: ["#1f5ea8", "#1ee2ac", "#1ee2ac"],
 	series: [{
 		name: "Income",
 		type: "column",
@@ -915,7 +915,7 @@ var option17 = {
 		},
 		group: "sparklines"
 	},
-	colors: ["#4e37b2", "#ff7750", "#1ee2ac"],
+	colors: ["#1f5ea8", "#ff7750", "#1ee2ac"],
 	dataLabels: {
 		enabled: !1
 	},
@@ -995,7 +995,7 @@ var option18 = {
 		}
 	},
 	series: [44, 55, 41],
-	colors: ["#4e37b2", "#ff7750", "#1ee2ac"],
+	colors: ["#1f5ea8", "#ff7750", "#1ee2ac"],
 	labels: ["Server1", "Server2", "Server3"],
 	legend: {
 		position: "bottom"
@@ -1032,7 +1032,7 @@ var option19 = {
 		show: !1
 	},
 	labels: ["01 Jan 2001", "02 Jan 2001", "03 Jan 2001", "04 Jan 2001", "05 Jan 2001", "06 Jan 2001", "07 Jan 2001", "08 Jan 2001", "09 Jan 2001", "10 Jan 2001", "11 Jan 2001", "12 Jan 2001"],
-	colors: ["#4e37b2", "#ff7750"],
+	colors: ["#1f5ea8", "#ff7750"],
 	xaxis: {
 		labels: {
 			show: !1
@@ -1075,7 +1075,7 @@ var option20 = {
 			columnWidth: "20%"
 		}
 	},
-	colors: ["#4e37b2", "#ff7750"],
+	colors: ["#1f5ea8", "#ff7750"],
 	series: [{
 		name: "Vine",
 		type: "area",
@@ -2817,7 +2817,7 @@ if (jQuery("#chartdiv").length && jQuery(document).ready(function() {
 				enabled: !1
 			}
 		},
-		colors: ["#4e37b2"],
+		colors: ["#1f5ea8"],
 		series: [{
 			name: "Desktops",
 			data: [10, 41, 35, 51, 49, 62, 69, 91, 148]
@@ -2856,7 +2856,7 @@ if (jQuery("#apex-line-area").length) {
 		stroke: {
 			curve: "smooth"
 		},
-		colors: ["#4e37b2", "#ff7750"],
+		colors: ["#1f5ea8", "#ff7750"],
 		series: [{
 			name: "series1",
 			data: [31, 40, 28, 51, 42, 109, 100]
@@ -2890,7 +2890,7 @@ if (jQuery("#apex-bar").length) {
 		dataLabels: {
 			enabled: !1
 		},
-		colors: ["#4e37b2"],
+		colors: ["#1f5ea8"],
 		series: [{
 			data: [470, 540, 580, 690, 1100, 1200, 1380]
 		}],
@@ -2921,7 +2921,7 @@ if (jQuery("#apex-column").length) {
 			width: 2,
 			colors: ["transparent"]
 		},
-		colors: ["#4e37b2", "#1ee2ac", "#ff7750"],
+		colors: ["#1f5ea8", "#1ee2ac", "#ff7750"],
 		series: [{
 			name: "Net Profit",
 			data: [44, 55, 57, 56, 61, 58]
@@ -2969,7 +2969,7 @@ if (jQuery("#apex-mixed-chart").length) {
 				columnWidth: "50%"
 			}
 		},
-		colors: ["#ff7750", "#65f9b3", "#4e37b2"],
+		colors: ["#ff7750", "#65f9b3", "#1f5ea8"],
 		series: [{
 			name: "Facebook",
 			type: "column",
@@ -3036,7 +3036,7 @@ if (jQuery("#apex-candlestick-chart").length) {
 			height: 350,
 			type: "candlestick"
 		},
-		colors: ["#4e37b2", "#1ee2ac", "#1ee2ac"],
+		colors: ["#1f5ea8", "#1ee2ac", "#1ee2ac"],
 		series: [{
 			data: [{
 				x: new Date(15387786e5),
@@ -3259,7 +3259,7 @@ if (jQuery("#apex-bubble-chart").length) {
 		fill: {
 			type: "gradient"
 		},
-		colors: ["#4e37b2", "#1ee2ac", "#1ee2ac"],
+		colors: ["#1f5ea8", "#1ee2ac", "#1ee2ac"],
 		title: {
 			text: "3D Bubble Chart"
 		},
@@ -3289,7 +3289,7 @@ if (jQuery("#apex-scatter-chart").length) {
 				type: "xy"
 			}
 		},
-		colors: ["#4e37b2", "#ff7750", "#1ee2ac"],
+		colors: ["#1f5ea8", "#ff7750", "#1ee2ac"],
 		series: [{
 			name: "SAMPLE A",
 			data: [
@@ -3398,7 +3398,7 @@ if (jQuery("#apex-radialbar-chart").length) {
 		},
 		series: [44, 55, 67, 83],
 		labels: ["Apples", "Oranges", "Bananas", "Berries"],
-		colors: ["#4e37b2", "#ff7750", "#6ce6f4", "#1ee2ac"]
+		colors: ["#1f5ea8", "#ff7750", "#6ce6f4", "#1ee2ac"]
 	};
 	(chart = new ApexCharts(document.querySelector("#apex-radialbar-chart"), options)).render()
 }
@@ -3410,7 +3410,7 @@ if (jQuery("#apex-pie-chart").length) {
 		},
 		labels: ["Team A", "Team B", "Team C", "Team D", "Team E"],
 		series: [44, 55, 13, 43, 22],
-		colors: ["#4e37b2", "#ff7750", "#6ce6f4", "#1ee2ac", "#c8c8c8"],
+		colors: ["#1f5ea8", "#ff7750", "#6ce6f4", "#1ee2ac", "#c8c8c8"],
 		responsive: [{
 			breakpoint: 480,
 			options: {
@@ -3466,7 +3466,7 @@ if (jQuery("#apex-area-02").length) {
 			name: "Series 3",
 			data: [44, 76, 78, 13, 43, 10]
 		}],
-		colors: ["#4e37b2", "#ff7750", "#6ce6f4"],
+		colors: ["#1f5ea8", "#ff7750", "#6ce6f4"],
 		chart: {
 			height: 350,
 			type: "radar",
@@ -3526,7 +3526,7 @@ if (jQuery("#apex-area-03").length) {
 if (jQuery("#am-simple-chart").length && am4core.ready(function() {
 		am4core.useTheme(am4themes_animated);
 		var e = am4core.create("am-simple-chart", am4charts.XYChart);
-		e.colors.list = [am4core.color("#4e37b2")], e.data = [{
+		e.colors.list = [am4core.color("#1f5ea8")], e.data = [{
 			country: "USA",
 			visits: 2025
 		}, {
@@ -3554,14 +3554,14 @@ if (jQuery("#am-simple-chart").length && am4core.ready(function() {
 	}), jQuery("#am-columnlinr-chart").length && am4core.ready(function() {
 		am4core.useTheme(am4themes_animated);
 		var e = am4core.create("am-columnlinr-chart", am4charts.XYChart);
-		e.colors.list = [am4core.color("#4e37b2")], e.exporting.menu = new am4core.ExportMenu;
+		e.colors.list = [am4core.color("#1f5ea8")], e.exporting.menu = new am4core.ExportMenu;
 		var t = e.xAxes.push(new am4charts.CategoryAxis);
 		t.dataFields.category = "year", t.renderer.minGridDistance = 30;
 		e.yAxes.push(new am4charts.ValueAxis);
 		var a = e.series.push(new am4charts.ColumnSeries);
 		a.name = "Income", a.dataFields.valueY = "income", a.dataFields.categoryX = "year", a.columns.template.tooltipText = "[#fff font-size: 15px]{name} in {categoryX}:\n[/][#fff font-size: 20px]{valueY}[/] [#fff]{additional}[/]", a.columns.template.propertyFields.fillOpacity = "fillOpacity", a.columns.template.propertyFields.stroke = "stroke", a.columns.template.propertyFields.strokeWidth = "strokeWidth", a.columns.template.propertyFields.strokeDasharray = "columnDash", a.tooltip.label.textAlign = "middle";
 		var n = e.series.push(new am4charts.LineSeries);
-		n.name = "Expenses", n.dataFields.valueY = "expenses", n.dataFields.categoryX = "year", n.stroke = am4core.color("#4e37b2"), n.strokeWidth = 3, n.propertyFields.strokeDasharray = "lineDash", n.tooltip.label.textAlign = "middle";
+		n.name = "Expenses", n.dataFields.valueY = "expenses", n.dataFields.categoryX = "year", n.stroke = am4core.color("#1f5ea8"), n.strokeWidth = 3, n.propertyFields.strokeDasharray = "lineDash", n.tooltip.label.textAlign = "middle";
 		var o = n.bullets.push(new am4charts.Bullet);
 		o.fill = am4core.color("#fdd400"), o.tooltipText = "[#fff font-size: 15px]{name} in {categoryX}:\n[/][#fff font-size: 20px]{valueY}[/] [#fff]{additional}[/]";
 		var r = o.createChild(am4core.Circle);
@@ -3598,7 +3598,7 @@ if (jQuery("#am-simple-chart").length && am4core.ready(function() {
 	}), jQuery("#am-stackedcolumn-chart").length && am4core.ready(function() {
 		am4core.useTheme(am4themes_animated);
 		var e = am4core.create("am-stackedcolumn-chart", am4charts.XYChart);
-		e.colors.list = [am4core.color("#4e37b2"), am4core.color("#4e37b2"), am4core.color("#1ee2ac")], e.data = [{
+		e.colors.list = [am4core.color("#1f5ea8"), am4core.color("#1f5ea8"), am4core.color("#1ee2ac")], e.data = [{
 			year: "2016",
 			europe: 2.5,
 			namerica: 2.5,
@@ -3627,7 +3627,7 @@ if (jQuery("#am-simple-chart").length && am4core.ready(function() {
 	}), jQuery("#am-barline-chart").length && am4core.ready(function() {
 		am4core.useTheme(am4themes_animated);
 		var e = am4core.create("am-barline-chart", am4charts.XYChart);
-		e.colors.list = [am4core.color("#4e37b2"), am4core.color("#4e37b2")], e.data = [{
+		e.colors.list = [am4core.color("#1f5ea8"), am4core.color("#1f5ea8")], e.data = [{
 			year: "2005",
 			income: 23.5,
 			expenses: 18.1
@@ -3659,7 +3659,7 @@ if (jQuery("#am-simple-chart").length && am4core.ready(function() {
 	}), jQuery("#am-datedata-chart").length && am4core.ready(function() {
 		am4core.useTheme(am4themes_animated);
 		var e = am4core.create("am-datedata-chart", am4charts.XYChart);
-		e.colors.list = [am4core.color("#4e37b2")], e.data = [{
+		e.colors.list = [am4core.color("#1f5ea8")], e.data = [{
 			date: "2012-07-27",
 			value: 13
 		}, {
@@ -4232,7 +4232,7 @@ if (jQuery("#am-simple-chart").length && am4core.ready(function() {
 	}), jQuery("#am-linescrollzomm-chart").length && am4core.ready(function() {
 		am4core.useTheme(am4themes_animated);
 		var e = am4core.create("am-linescrollzomm-chart", am4charts.XYChart);
-		e.colors.list = [am4core.color("#4e37b2")], e.data = function() {
+		e.colors.list = [am4core.color("#1f5ea8")], e.data = function() {
 			var e = [],
 				t = new Date;
 			t.setDate(t.getDate() - 1e3);
@@ -4253,7 +4253,7 @@ if (jQuery("#am-simple-chart").length && am4core.ready(function() {
 	}), jQuery("#am-zoomable-chart").length && am4core.ready(function() {
 		am4core.useTheme(am4themes_animated);
 		var e = am4core.create("am-zoomable-chart", am4charts.XYChart);
-		e.colors.list = [am4core.color("#4e37b2")], e.data = [{
+		e.colors.list = [am4core.color("#1f5ea8")], e.data = [{
 			date: "2012-07-27",
 			value: 13
 		}, {
@@ -4814,7 +4814,7 @@ if (jQuery("#am-simple-chart").length && am4core.ready(function() {
 	}), jQuery("#am-radar-chart").length && am4core.ready(function() {
 		am4core.useTheme(am4themes_animated);
 		var e = am4core.create("am-radar-chart", am4charts.RadarChart);
-		e.colors.list = [am4core.color("#4e37b2")], e.data = [{
+		e.colors.list = [am4core.color("#1f5ea8")], e.data = [{
 			country: "Lithuania",
 			litres: 501
 		}, {
@@ -4878,9 +4878,9 @@ if (jQuery("#am-simple-chart").length && am4core.ready(function() {
 		t.dataFields.category = "direction";
 		e.yAxes.push(new am4charts.ValueAxis);
 		var a = t.axisRanges.create();
-		a.category = "NW", a.endCategory = "NW", a.axisFill.fill = am4core.color("#4e37b2"), a.axisFill.fillOpacity = .3;
+		a.category = "NW", a.endCategory = "NW", a.axisFill.fill = am4core.color("#1f5ea8"), a.axisFill.fillOpacity = .3;
 		var n = t.axisRanges.create();
-		n.category = "N", n.endCategory = "N", n.axisFill.fill = am4core.color("#4e37b2"), n.axisFill.fillOpacity = .3;
+		n.category = "N", n.endCategory = "N", n.axisFill.fill = am4core.color("#1f5ea8"), n.axisFill.fillOpacity = .3;
 		var o = t.axisRanges.create();
 		o.category = "SE", o.endCategory = "SW", o.axisFill.fill = am4core.color("#fbc647"), o.axisFill.fillOpacity = .3, o.locations.endCategory = 0;
 		var r = e.series.push(new am4charts.RadarSeries);
@@ -4888,7 +4888,7 @@ if (jQuery("#am-simple-chart").length && am4core.ready(function() {
 	}), jQuery("#am-polarscatter-chart").length && am4core.ready(function() {
 		am4core.useTheme(am4themes_animated);
 		var e = am4core.create("am-polarscatter-chart", am4charts.RadarChart);
-		e.colors.list = [am4core.color("#4e37b2"), am4core.color("#4e37b2"), am4core.color("#1ee2ac")], e.data = [{
+		e.colors.list = [am4core.color("#1f5ea8"), am4core.color("#1f5ea8"), am4core.color("#1ee2ac")], e.data = [{
 			country: "Lithuania",
 			litres: 501,
 			units: 250
@@ -5129,11 +5129,11 @@ if (jQuery("#am-simple-chart").length && am4core.ready(function() {
 			litres: 60
 		}];
 		var t = e.series.push(new am4charts.PieSeries3D);
-		t.colors.list = [am4core.color("#4e37b2"), am4core.color("#fbc647"), am4core.color("#ff7750"), am4core.color("#6ce6f4"), am4core.color("#1ee2ac"), am4core.color("#c8c8c8")], t.dataFields.value = "litres", t.dataFields.category = "country"
+		t.colors.list = [am4core.color("#1f5ea8"), am4core.color("#fbc647"), am4core.color("#ff7750"), am4core.color("#6ce6f4"), am4core.color("#1ee2ac"), am4core.color("#c8c8c8")], t.dataFields.value = "litres", t.dataFields.category = "country"
 	}), jQuery("#am-layeredcolumn-chart").length && am4core.ready(function() {
 		am4core.useTheme(am4themes_animated);
 		var e = am4core.create("am-layeredcolumn-chart", am4charts.XYChart);
-		e.colors.list = [am4core.color("#1ee2ac"), am4core.color("#4e37b2")], e.numberFormatter.numberFormat = "#.#'%'", e.data = [{
+		e.colors.list = [am4core.color("#1ee2ac"), am4core.color("#1f5ea8")], e.numberFormatter.numberFormat = "#.#'%'", e.data = [{
 			country: "USA",
 			year2004: 3.5,
 			year2005: 4.2
@@ -5181,7 +5181,7 @@ if (jQuery("#am-simple-chart").length && am4core.ready(function() {
 		xkey: "year",
 		ykeys: ["value"],
 		labels: ["Value"],
-		lineColors: ["#4e37b2"]
+		lineColors: ["#1f5ea8"]
 	}), jQuery("#morris-bar-chart").length && Morris.Bar({
 		element: "morris-bar-chart",
 		data: [{
@@ -5206,7 +5206,7 @@ if (jQuery("#am-simple-chart").length && am4core.ready(function() {
 		xkey: "x",
 		ykeys: ["y", "z", "a"],
 		labels: ["Y", "Z", "A"],
-		barColors: ["#4e37b2", "#1ee2ac", "#1ee2ac"],
+		barColors: ["#1f5ea8", "#1ee2ac", "#1ee2ac"],
 		hoverCallback: function(e, t, a, n) {
 			return ""
 		}
@@ -5243,7 +5243,7 @@ if (jQuery("#am-simple-chart").length && am4core.ready(function() {
 	xkey: "y",
 	ykeys: ["item1", "item2"],
 	labels: ["Item 1", "Item 2"],
-	lineColors: ["#4e37b2", "#ff7750"],
+	lineColors: ["#1f5ea8", "#ff7750"],
 	hoverCallback: function(e, t, a, n) {
 		return ""
 	}
@@ -5251,7 +5251,7 @@ if (jQuery("#am-simple-chart").length && am4core.ready(function() {
 if (jQuery("#morris-donut-chart").length) var donut = new Morris.Donut({
 	element: "morris-donut-chart",
 	resize: !0,
-	colors: ["#4e37b2", "#ff7750", "#1ee2ac"],
+	colors: ["#1f5ea8", "#ff7750", "#1ee2ac"],
 	data: [{
 		label: "Download Sales",
 		value: 30
@@ -5312,7 +5312,7 @@ if (jQuery("#high-basicline-chart").length && Highcharts.chart("high-basicline-c
 		},
 		series: [{
 			name: "Temperature",
-			color: "#4e37b2",
+			color: "#1f5ea8",
 			data: [
 				[0, 15],
 				[10, -50],
@@ -5369,7 +5369,7 @@ if (jQuery("#high-basicline-chart").length && Highcharts.chart("high-basicline-c
 		},
 		series: [{
 			name: "John",
-			color: "#4e37b2",
+			color: "#1f5ea8",
 			data: [3, 4, 3, 5, 4, 10, 12]
 		}, {
 			name: "Jane",
@@ -5402,7 +5402,7 @@ if (jQuery("#high-basicline-chart").length && Highcharts.chart("high-basicline-c
 		},
 		series: [{
 			name: "John",
-			color: "#4e37b2",
+			color: "#1f5ea8",
 			data: [5, 3, 4, 7, 2]
 		}, {
 			name: "Jane",
@@ -5445,7 +5445,7 @@ if (jQuery("#high-basicline-chart").length && Highcharts.chart("high-basicline-c
 				y: 61.41,
 				sliced: !0,
 				selected: !0,
-				color: "#4e37b2"
+				color: "#1f5ea8"
 			}, {
 				name: "Internet Explorer",
 				y: 11.84,
@@ -5545,7 +5545,7 @@ if (jQuery("#high-basicline-chart").length && Highcharts.chart("high-basicline-c
 				[164, 53.8],
 				[160.9, 54.4]
 			],
-			color: "#4e37b2"
+			color: "#1f5ea8"
 		}, {
 			name: "Male",
 			color: "rgba(119, 152, 191, .5)",
@@ -5629,7 +5629,7 @@ if (jQuery("#high-basicline-chart").length && Highcharts.chart("high-basicline-c
 			type: "column",
 			yAxis: 1,
 			data: [49.9, 71.5, 106.4, 129.2, 144, 176, 135.6, 148.5, 216.4, 194.1, 95.6, 54.4],
-			color: "#4e37b2",
+			color: "#1f5ea8",
 			tooltip: {
 				valueSuffix: " mm"
 			}
@@ -5699,7 +5699,7 @@ if (jQuery("#high-basicline-chart").length && Highcharts.chart("high-basicline-c
 		},
 		series: [{
 			name: "Random data",
-			color: "#4e37b2",
+			color: "#1f5ea8",
 			data: function() {
 				var e, t = [],
 					a = (new Date).getTime();
@@ -5736,7 +5736,7 @@ if (jQuery("#high-basicline-chart").length && Highcharts.chart("high-basicline-c
 		},
 		series: [{
 			data: [29.9, 71.5, 106.4, 129.2, 144, 176, 135.6, 148.5, 216.4, 194.1, 95.6, 54.4],
-			color: "#4e37b2"
+			color: "#1f5ea8"
 		}]
 	});
 
@@ -5912,7 +5912,7 @@ if (jQuery("#high-gauges-chart").length && Highcharts.chart("high-gauges-chart",
 		series: [{
 			name: "Male",
 			data: [-2.2, -2.1, -2.2, -2.4, -2.7, -3, -3.3, -3.2, -2.9, -3.5, -4.4, -4.1, -0],
-			color: "#4e37b2"
+			color: "#1f5ea8"
 		}, {
 			name: "Female",
 			data: [2.1, 2, 2.1, 2.3, 2.6, 2.9, 3.2, 3.1, 2.9, 3.4, 0],
@@ -5933,7 +5933,7 @@ if (jQuery("#home-chart-01").length) {
 				enabled: !1
 			}
 		},
-		colors: ["#4e37b2"],
+		colors: ["#1f5ea8"],
 		dataLabels: {
 			enabled: !1
 		},
@@ -5965,7 +5965,7 @@ if (jQuery("#home-chart-02").length) {
 			type: "bar",
 			height: 350
 		},
-		colors: ["#4e37b2", "#65f9b3"],
+		colors: ["#1f5ea8", "#65f9b3"],
 		plotOptions: {
 			bar: {
 				horizontal: !1,
@@ -6009,7 +6009,7 @@ if (jQuery("#home-chart-03").length) {
 		dataLabels: {
 			enabled: !1
 		},
-		colors: ["#4e37b2", "#6ce6f4", "#a09e9e", "#fbc647"],
+		colors: ["#1f5ea8", "#6ce6f4", "#a09e9e", "#fbc647"],
 		responsive: [{
 			breakpoint: 480,
 			options: {
@@ -6234,7 +6234,7 @@ jQuery("#home-chart-04").length && am4core.ready(function() {
 }), jQuery("#home-chart-05").length && am4core.ready(function() {
 	am4core.useTheme(am4themes_animated);
 	var e = am4core.create("home-chart-05", am4charts.XYChart);
-	e.colors.list = [am4core.color("#4e37b2")];
+	e.colors.list = [am4core.color("#1f5ea8")];
 	for (var t = [], a = 120, n = ["ra", "De", "Ca", "Ja", "Ri", "An"], o = 0; o < n.length; o++) a += Math.round((Math.random() < .5 ? 1 : -1) * Math.random() * 5), t.push({
 		category: n[o],
 		value: a
@@ -6253,7 +6253,7 @@ jQuery("#home-chart-04").length && am4core.ready(function() {
 }), jQuery("#home-chart-06").length && am4core.ready(function() {
 	am4core.useTheme(am4themes_animated);
 	var e = am4core.create("home-chart-06", am4charts.XYChart);
-	e.colors.list = [am4core.color("#4e37b2"), am4core.color("#ff7750")];
+	e.colors.list = [am4core.color("#1f5ea8"), am4core.color("#ff7750")];
 	for (var t = [], a = 100, n = 120, o = ["Rai", "Dem", "Caro", "Jac", "Rich", "Ano", "Amd", "Idal", "Joi", "Mar", "Cur", "Shl", "Meg"], r = 0; r < o.length; r++) n = (a += Math.round((Math.random() < .5 ? 1 : -1) * Math.random() * 5)) + Math.round(10 * Math.random()) + 3, t.push({
 		category: o[r],
 		open: a,
@@ -6522,7 +6522,7 @@ chart.scrollbarY = new am4core.Scrollbar();
 }), jQuery("#home-chart-10").length && am4core.ready(function() {
 	am4core.useTheme(am4themes_animated);
 	var e = am4core.create("home-chart-10", am4charts.XYChart);
-	e.colors.list = [am4core.color("#4e37b2"), am4core.color("#ff7750")];
+	e.colors.list = [am4core.color("#1f5ea8"), am4core.color("#ff7750")];
 	for (var t = [], a = 100, n = 120, o = ["Rai", "Dem", "Caro", "Jac", "Rich", "Ano", "Amd", "Idal", "Joi", "Mar", "Cur", "Shl", "Meg"], r = 0; r < o.length; r++) n = (a += Math.round((Math.random() < .5 ? 1 : -1) * Math.random() * 5)) + Math.round(10 * Math.random()) + 3, t.push({
 		category: o[r],
 		open: a,
@@ -6586,7 +6586,7 @@ range0.endValue = 50;
 range0.axisFill.fillOpacity = 1;
 range0.axisFill.fill = colorSet.getIndex(0);
 
-range0.axisFill.fill = am4core.color("#4e37b2");
+range0.axisFill.fill = am4core.color("#1f5ea8");
 
 var range1 = axis2.axisRanges.create();
 range1.value = 50;
@@ -6642,7 +6642,7 @@ if(jQuery('#user-chart').length){
 	am4core.ready(function() {
 	am4core.useTheme(am4themes_animated);
 	var chart = am4core.create("user-chart", am4charts.XYChart);
-	 chart.colors.list = [am4core.color("#827af3")];
+	 chart.colors.list = [am4core.color("#3aa0d6")];
 	chart.data = [{
 	  "date": "2012-03-01",
 	  "price": 40
@@ -8750,7 +8750,7 @@ if(jQuery('#home-perfomer-chart').length){
         var donut = new Morris.Donut({
           element: 'home-perfomer-chart',
           resize: true,
-          colors: ["#4e37b2", "#ff7750", "#1ee2ac"],
+          colors: ["#1f5ea8", "#ff7750", "#1ee2ac"],
           data: [
             {label: "Download Sales", value: 12},
             {label: "In-Store Sales", value: 30},
@@ -8773,7 +8773,7 @@ if(jQuery('#home-perfomer-chart').length){
           height: 350,
           type: 'area'
         },
-        colors: ['#4e37b2','#ff7750'],
+        colors: ['#1f5ea8','#ff7750'],
         dataLabels: {
           enabled: false
         },
@@ -8823,7 +8823,7 @@ if(jQuery('#home-perfomer-chart').length){
 	            showInLegend: true
 	        }
 	    },
-	    colors: ["#4e37b2", "#ff7750", "#1ee2ac", "#ffbf43"],
+	    colors: ["#1f5ea8", "#ff7750", "#1ee2ac", "#ffbf43"],
 	    series: [{
 	        name: 'Brands',
 	        colorByPoint: true,
@@ -8853,7 +8853,7 @@ if(jQuery('#home-perfomer-chart').length){
 		var chart = am4core.create("iq-product-chart", am4charts.XYChart);
 		chart.hiddenState.properties.opacity = 0; 
 		chart.colors.list = [
-		  am4core.color("#4e37b2")
+		  am4core.color("#1f5ea8")
 		];
 
 		chart.data = [{
@@ -9077,7 +9077,7 @@ if(jQuery('#home-perfomer-chart').length){
             top: 1
           }
         },
-        colors: ["#4e37b2", "#1ee2ac", "#ff7750"],
+        colors: ["#1f5ea8", "#1ee2ac", "#ff7750"],
         title: {
           text: ''
         },
@@ -9176,7 +9176,7 @@ if(jQuery('#home-perfomer-chart').length){
           height: 230,
           stacked: true
         },
-        colors: ["#ff7750", "#4e37b2"],
+        colors: ["#ff7750", "#1f5ea8"],
 
         plotOptions: {
           bar: {
@@ -9243,7 +9243,7 @@ if(jQuery('#home-perfomer-chart').length){
 
 		// Create chart instance
 		var chart = am4core.create("iq-chart-timeline", am4charts.XYChart);
-		chart.colors.list = [am4core.color("#4e37b2")];
+		chart.colors.list = [am4core.color("#1f5ea8")];
 
 		// Add data
 		chart.data = [ {
@@ -9844,7 +9844,7 @@ if(jQuery('#home-perfomer-chart').length){
 		var chart = am4core.create("iq-chart-performance", am4charts.RadarChart);
 		chart.hiddenState.properties.opacity = 0; 
 		chart.colors.list = [
-		  am4core.color("#4e37b2"),
+		  am4core.color("#1f5ea8"),
 		  am4core.color("#ff7750"),
 		  am4core.color("#1ee2ac"),
 		  am4core.color("#ffbf43")
@@ -10031,7 +10031,7 @@ if(jQuery('#home-perfomer-chart').length){
           height: 350,
           type: 'radialBar',
         },
-        colors: ["#4e37b2"],
+        colors: ["#1f5ea8"],
         plotOptions: {
           radialBar: {
             hollow: {
@@ -10065,7 +10065,7 @@ if(jQuery('#home-perfomer-chart').length){
             enabled: true
           }
         },
-        colors: ["#4e37b2", "#1ee2ac"],
+        colors: ["#1f5ea8", "#1ee2ac"],
         responsive: [{
           breakpoint: 480,
           options: {
@@ -10109,7 +10109,7 @@ if(jQuery('#home-perfomer-chart').length){
           name: 'series2',
           data: [11, 32, 45, 32, 34, 52, 41]
         }],
-        colors: ["#4e37b2", "#1ee2ac"],
+        colors: ["#1f5ea8", "#1ee2ac"],
           chart: {
           height: 100,
           type: 'area',
@@ -10147,7 +10147,7 @@ if(jQuery('#home-perfomer-chart').length){
           name: 'series2',
           data: [50, 60, 70, 30, 20, 85, 80]
         }],
-        colors: ["#4e37b2", "#1ee2ac"],
+        colors: ["#1f5ea8", "#1ee2ac"],
           chart: {
           height: 100,
           type: 'area',
@@ -10182,17 +10182,17 @@ if(jQuery('#home-perfomer-chart').length){
 
 		var chart = am4core.create("iq-chart-order", am4charts.XYChart);
 		chart.colors.list = [
-		  am4core.color("#4e37b2"),
+		  am4core.color("#1f5ea8"),
 		  am4core.color("#ff7750"),
 		  am4core.color("#1ee2ac"),
 		  am4core.color("#ffbf43"),
 		  am4core.color("#00d0ff"),
-		  am4core.color("#4e37b2"),
+		  am4core.color("#1f5ea8"),
 		  am4core.color("#ff7750"),
 		  am4core.color("#1ee2ac"),
 		  am4core.color("#ffbf43"),
 		  am4core.color("#00d0ff"),
-		  am4core.color("#4e37b2"),
+		  am4core.color("#1f5ea8"),
 		  am4core.color("#ff7750")
 		];
 
@@ -10326,7 +10326,7 @@ if(jQuery('#home-perfomer-chart').length){
 		series.slices.template.cornerRadius = 6;
 		series.colors.step = 3;
 		series.colors.list = [
-		  am4core.color("#4e37b2"),
+		  am4core.color("#1f5ea8"),
 		  am4core.color("#ff7750"),
 		  am4core.color("#ffbf43"),
 		  am4core.color("#1ee2ac"),
@@ -10687,7 +10687,7 @@ if(jQuery('#home-perfomer-chart').length){
             name: "Total sales",
             data: [10, 10, 35, 10]
         }],
-       	  colors: ["#4e37b2"],
+       	  colors: ["#1f5ea8"],
           chart: {
           height: 50,
           width: 100,
@@ -10855,7 +10855,7 @@ if(jQuery('#home-perfomer-chart').length){
             name: "Success",
             data: [10, 10, 35, 10]
         }],
-       	  colors: ["#4e37b2"],
+       	  colors: ["#1f5ea8"],
           chart: {
           height: 50,
           width: 100,
@@ -11026,7 +11026,7 @@ if(jQuery('#home-perfomer-chart').length){
           type: 'column',
           data: [23, 11, 22, 27, 13, 22, 37, 21, 44, 22, 30]
         }],
-        colors: ["#4e37b2"],
+        colors: ["#1f5ea8"],
           chart: {
           height: 250,
           type: 'line',
@@ -11112,7 +11112,7 @@ if(jQuery('#home-perfomer-chart').length){
 	            name: "Desktops",
 	            data: [12,14, 2, 40, 32, 42]
 	        }],
-	        colors: ["#4e37b2"],
+	        colors: ["#1f5ea8"],
             chart: {
 	          height: 50,
 	          width: 130,
@@ -11289,7 +11289,7 @@ if(jQuery('#home-perfomer-chart').length){
           type: 'column',
           data: [1.1, 3, 3.1, 4, 4.1, 4.9, 6.5, 8.5]
         }],
-	    colors: ["#4e37b2","#ff7750"],
+	    colors: ["#1f5ea8","#ff7750"],
         chart: {
           height: 350,
           type: 'line',
@@ -11316,17 +11316,17 @@ if(jQuery('#home-perfomer-chart').length){
             },
             axisBorder: {
               show: true,
-              color: '#4e37b2'
+              color: '#1f5ea8'
             },
             labels: {
               style: {
-                colors: '#4e37b2',
+                colors: '#1f5ea8',
               }
             },
             title: {
               text: "Property Insurance",
               style: {
-                color: '#4e37b2',
+                color: '#1f5ea8',
               }
             },
             tooltip: {
@@ -11461,7 +11461,7 @@ if(jQuery('#home-perfomer-chart').length){
           width: 350,
           type: 'pie',
         },
-        colors: ["#4e37b2", "#65f9b3", "#ffbf43", "#ff7750","#00d0ff"],
+        colors: ["#1f5ea8", "#65f9b3", "#ffbf43", "#ff7750","#00d0ff"],
         labels: ['Health', 'Life', 'Auto', 'Social', 'Property'],
         responsive: [{
           breakpoint: 480,
@@ -11611,8 +11611,8 @@ if(jQuery('#home-perfomer-chart').length){
         plotOptions: {
 	        candlestick: {
 		        colors: {
-		          upward: '#4e37b2',
-		          downward: '#4e37b2'
+		          upward: '#1f5ea8',
+		          downward: '#1f5ea8'
 		        },
 		        wick: {
 		          useFillColor: true
@@ -11704,7 +11704,7 @@ if(jQuery('#home-perfomer-chart').length){
           type: 'radialBar',
           offsetY: -10
         },
-        colors: ["#4e37b2"],
+        colors: ["#1f5ea8"],
         plotOptions: {
           radialBar: {
             startAngle: -135,
@@ -11752,7 +11752,7 @@ if(jQuery('#home-perfomer-chart').length){
           name: 'series1',
           data: [30, 100, 60, 120, 40, 80,42]
         }],
-        colors: ["#4e37b2"],
+        colors: ["#1f5ea8"],
           chart: {
           height: 180,
           type: 'area',
@@ -11929,7 +11929,7 @@ if(jQuery('#home-perfomer-chart').length){
             show: false
           }
         },
-        colors: ['#4e37b2', '#ff7750'],
+        colors: ['#1f5ea8', '#ff7750'],
         dataLabels: {
           enabled: false,
         },
@@ -12029,7 +12029,7 @@ if(jQuery('#home-perfomer-chart').length){
             name: "Desktops",
             data: [5, 30, 6, 20, 5, 18, 10]
         }],
-        colors: ['#4e37b2'],
+        colors: ['#1f5ea8'],
           chart: {
           height: 60,
           width: 100,
@@ -12158,7 +12158,7 @@ if(jQuery('#home-perfomer-chart').length){
             name: "Desktops",
             data: [5, 15, 3, 20, 5, 18, 13]
         }],
-        colors: ['#4e37b2'],
+        colors: ['#1f5ea8'],
           chart: {
           height: 60,
           width: 100,
@@ -12201,7 +12201,7 @@ if(jQuery('#home-perfomer-chart').length){
           name: 'series1',
           data: [25, 30, 22, 29]
         }],
-        colors: ["#4e37b2"],
+        colors: ["#1f5ea8"],
           chart: {
           height: 65,
           width: 140,
@@ -12347,7 +12347,7 @@ if(jQuery('#home-perfomer-chart').length){
           name: 'Free Cash Flow',
           data: [35, 41, 36, 26, 45, 48]
         }],
-        colors: ["#4e37b2", "#ff7750", "#1ee2ac"],
+        colors: ["#1f5ea8", "#ff7750", "#1ee2ac"],
           chart: {
           type: 'bar',
           height: 400
@@ -12410,7 +12410,7 @@ if(jQuery('#home-perfomer-chart').length){
           name: 'Net Profit',
           data: [90, 70, 120, 72, 120, 80, 60, 52, 85, 65, 90, 75, 110]
         }],
-        colors: ["#4e37b2"],
+        colors: ["#1f5ea8"],
           chart: {
           type: 'bar',
           height: 230
@@ -12645,7 +12645,7 @@ if(jQuery('#home-perfomer-chart').length){
           name: 'series1',
           data: [1, 3, 2.2, 3, 2]
         }],
-        colors: ["#4e37b2"],
+        colors: ["#1f5ea8"],
           chart: {
           height: 30,
           width: 83,
@@ -12680,7 +12680,7 @@ if(jQuery('#home-perfomer-chart').length){
           name: 'series1',
           data: [1, 3, 2.2, 3, 2]
         }],
-        colors: ["#4e37b2"],
+        colors: ["#1f5ea8"],
           chart: {
           height: 30,
           width: 83,
@@ -12715,7 +12715,7 @@ if(jQuery('#home-perfomer-chart').length){
           name: 'series1',
           data: [1, 3, 2.2, 3, 2]
         }],
-        colors: ["#4e37b2"],
+        colors: ["#1f5ea8"],
           chart: {
           height: 30,
           width: 83,
@@ -12750,7 +12750,7 @@ if(jQuery('#home-perfomer-chart').length){
           name: 'series1',
           data: [1, 3, 2.2, 3, 2]
         }],
-        colors: ["#4e37b2"],
+        colors: ["#1f5ea8"],
           chart: {
           height: 30,
           width: 83,
@@ -12785,7 +12785,7 @@ if(jQuery('#home-perfomer-chart').length){
           name: 'series1',
           data: [1, 3, 2.2, 3, 2]
         }],
-        colors: ["#4e37b2"],
+        colors: ["#1f5ea8"],
           chart: {
           height: 30,
           width: 83,
@@ -12818,7 +12818,7 @@ if(jQuery('#home-perfomer-chart').length){
     	var options = {
           series: [44, 55, 41],
           labels: ['30 Minutes', '15 Minutese', '20 Minutes'],
-          colors: ['#ff7750', '#4e37b2', '#1ee2ac'],
+          colors: ['#ff7750', '#1f5ea8', '#1ee2ac'],
           chart: {
           type: 'donut',
           height: 150,
@@ -12845,7 +12845,7 @@ if(jQuery('#home-perfomer-chart').length){
     if (jQuery("#httperror-chart").length) {
     	var options = {
           series: [44, 55, 41, 17],
-          colors: ['#4e37b2', '#ffdd31', '#ff7750', '#1ee2ac'],
+          colors: ['#1f5ea8', '#ffdd31', '#ff7750', '#1ee2ac'],
           chart: {
           type: 'donut',
           height: 200,
@@ -13056,7 +13056,7 @@ if(jQuery('#home-perfomer-chart').length){
               ranges: [{
                 from: -100,
                 to: -46,
-                color: '#4e37b2'
+                color: '#1f5ea8'
               }, {
                 from: -45,
                 to: 0,
@@ -13109,7 +13109,7 @@ if(jQuery('#home-perfomer-chart').length){
             data: [50, 55, 62, 42, 40, 38, 35, 30, 26, 28, 44, 40]
           }
         ],
-        colors: ['#4e37b2', '#1ee2ac'],
+        colors: ['#1f5ea8', '#1ee2ac'],
           chart: {
           height: 80,
           type: 'line',
@@ -13191,7 +13191,7 @@ if(jQuery('#home-perfomer-chart').length){
           name: 'Revenue',
           data: [76, 85, 101, 98]
         }],
-        colors: ["#ff7750", "#4e37b2"],
+        colors: ["#ff7750", "#1f5ea8"],
           chart: {
           type: 'bar',
           height: 230

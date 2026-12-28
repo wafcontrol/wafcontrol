@@ -6,7 +6,7 @@
         <div class="container-fluid">
             <div class="row content-body">
                 <div class="col-lg-8">
-                    <div class="iq-card iq-card-block iq-card-stretch iq-card-height iq-bg-danger">
+                    <div class="iq-card iq-card-block iq-card-stretch iq-card-height iq-bg-primary">
                         <div class="iq-card-body box iq-box-relative">
                             <div class="box-image float-right">
                                 <img class="rounded img-fluid" src="{% static 'dashboard/images/dash.png' %}"
@@ -206,19 +206,19 @@
                     <div class="col-sm-6 col-md-6 col-lg-3">
                         <div class="iq-card iq-card-block iq-card-stretch iq-card-height">
                             <div class="iq-card-body">
-                                <div class="icon iq-icon-box iq-bg-danger rounded" data-wow-delay="0.2s">
+                                <div class="icon iq-icon-box iq-bg-info rounded" data-wow-delay="0.2s">
                                     <i class="ri-window-line"></i>
                                 </div>
                                 <div class="mt-4">
                                     <h5 class="text-black text-uppercase">RAM</h5>
-                                    <h3 class="d-flex text-danger">{{ ram_usage }}%<i class="ri-arrow-down-line"></i>
+                                    <h3 class="d-flex text-info">{{ ram_usage }}%<i class="ri-arrow-down-line"></i>
                                     </h3>
                                 </div>
                                 <p class="mb-0 mt-1">Usage</p>
                                 <div class="mt-3">
                                     <div class="iq-progress-bar-linear d-inline-block mt-1 w-100">
                                         <div class="iq-progress-bar">
-                                            <span class="bg-danger" data-percent="{{ ram_usage|floatformat:0 }}"></span>
+                                            <span class="bg-info" data-percent="{{ ram_usage|floatformat:0 }}"></span>
                                         </div>
                                     </div>
                                 </div>
@@ -252,18 +252,18 @@
                     <div class="col-sm-6 col-md-6 col-lg-3">
                         <div class="iq-card iq-card-block iq-card-stretch iq-card-height">
                             <div class="iq-card-body">
-                                <div class="icon iq-icon-box iq-bg-danger rounded" data-wow-delay="0.2s">
+                                <div class="icon iq-icon-box iq-bg-info rounded" data-wow-delay="0.2s">
                                     <i class="ri-global-line"></i>
                                 </div>
                                 <div class="mt-4">
                                     <h5 class="text-black text-uppercase">SERVICES</h5>
-                                    <h3 class="d-flex text-danger">{{ total_processes }}</h3>
+                                    <h3 class="d-flex text-info">{{ total_processes }}</h3>
                                 </div>
                                 <p class="mb-0 mt-1">Handles: {{ total_handles }}</p>
                                 <div class="mt-3">
                                     <div class="iq-progress-bar-linear d-inline-block mt-1 w-100">
                                         <div class="iq-progress-bar">
-                                            <span class="bg-danger" data-percent="48"></span>
+                                            <span class="bg-info" data-percent="48"></span>
                                         </div>
                                     </div>
                                 </div>
@@ -273,7 +273,7 @@
                 </div>
 
                 <div class="col-lg-4">
-                    <div class="iq-card bg-danger iq-card-block iq-card-stretch iq-card-height-half">
+                    <div class="iq-card bg-primary iq-card-block iq-card-stretch iq-card-height-half">
                         <div class="iq-card-body box iq-box-relative">
                             <div class="d-flex flex-wrap justify-content-between align-items-center">
                                 <div class="col-7 p-0">
@@ -318,8 +318,8 @@
                                     <div class="pl-3">
                                         <ul class="float-right d-inline-block p-0 m-0 list-inline">
                                             <li class="line-height-3">
-                                                <span class="text-danger total-progress position-relative pl-2">
-                                                    <span class="bg-danger rounded"></span>Total Processes: {{ total_processes }}
+                                                <span class="text-info total-progress position-relative pl-2">
+                                                    <span class="bg-info rounded"></span>Total Processes: {{ total_processes }}
                                                 </span>
                                             </li>
                                             <li class="line-height-3">
