@@ -59,6 +59,6 @@ class TrafficReport:
                 data[n][i] += getattr(r, n)
             times[i] += r.time_total
             counts[i] += r.requests
-        data["avg_ms"] = [round(1000 * t / c) if c else 0 for t, c in zip(times, counts)]
+        data["avg_ms"] = [round(1000 * t / c) if c else None for t, c in zip(times, counts)]  # gap, not 0 ms
         data["x"] = [k * 1000 for k in keys]  # milliseconds for the chart
         return data

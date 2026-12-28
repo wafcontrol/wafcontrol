@@ -27,7 +27,7 @@ PAGE_HEADINGS = {
     "crs_rules": "Rules", "categorized_files": "Rules Viewer", "rules_by_file": "Rules Viewer",
     "crs_version": "CRS Version Switcher", "crs_settings": "CRS Settings",
     "custom_rules": "Custom Rules", "add_custom_rule": "New Custom Rule", "edit_custom_rule": "Edit Custom Rule",
-    "sites": "Sites", "site_add": "New Site", "site_edit": "Edit Site",
+    "sites": "Sites", "site_add": "New Site", "site_edit": "Edit Site", "site_traffic": "Site Traffic",
     "ip_lists": "IP Lists", "ip_list_add": "New IP List", "ip_list_edit": "Edit IP List",
     "app_settings": "OWC Settings", "mail_settings": "Mail Settings", "syslog_config": "Syslog",
     "users": "Users Management", "user_add": "New User", "user_edit": "Edit User",
