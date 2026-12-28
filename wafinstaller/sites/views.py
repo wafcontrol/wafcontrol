@@ -64,26 +64,74 @@ class SiteListView(SiteMixin, View):
         service, inventory = SiteConfigService(), SiteInventory()
         sites = list(Site.objects.prefetch_related("ip_lists"))
         counts = self._attack_counts(sites)
+        requests, bans = self._traffic_and_bans()
         rows = []
         for site in sites:
             expires = service.acme.expires_at(site) if site.uses_letsencrypt else None
             rows.append({
                 "site": site,
                 "cert_expires": expires,
+                "cert_days": (expires - timezone.now()).days if expires else None,
                 "cert_due": bool(expires) and expires - timezone.now() < RENEW_BEFORE,
                 "attacks": sum(counts.get(d, 0) for d in site.domain_list),
+                "requests": requests.get(site.pk, 0),
+                "bans": bans.get(site.pk, 0),
+                "features": self._features(site),
                 "drifted": site.enabled and service.is_drifted(site),
                 "missing": site.enabled and site.applied_hash and service.current(site) is None,
             })
+        totals = {
+            "sites": len(sites), "enabled": sum(1 for s in sites if s.enabled),
+            "https": sum(1 for s in sites if s.has_tls), "attacks": sum(r["attacks"] for r in rows),
+            "requests": sum(r["requests"] for r in rows), "bans": sum(r["bans"] for r in rows),
+            "attention": sum(1 for r in rows if r["drifted"] or r["missing"] or r["cert_due"]),
+        }
         try:
             unmanaged = inventory.unmanaged_files()
         except OSError:
             unmanaged = []
         return render(request, self.template_name, {
-            "rows": rows, "unmanaged": unmanaged,
+            "rows": rows, "unmanaged": unmanaged, "totals": totals,
             "nginx_installed": service.manager.is_installed(),
             "conf_dir": service.manager.conf_dir,
         })
+
+    @staticmethod
+    def _traffic_and_bans():
+        """Requests in the last 24 h and active bans, per site id (empty before `migrate`)."""
+        from django.db.models import Sum
+        from wafinstaller.models import BannedIp, SiteTraffic
+        try:
+            since = timezone.now() - timedelta(hours=24)
+            requests = {r["site"]: r["n"] for r in SiteTraffic.objects.filter(minute__gte=since)
+                        .values("site").annotate(n=Sum("requests"))}
+            bans = {r["site"]: r["n"] for r in BannedIp.objects.filter(until__gt=timezone.now())
+                    .values("site").annotate(n=Count("id"))}
+            return requests, bans
+        except Exception:
+            return {}, {}
+
+    @staticmethod
+    def _features(site):
+        """Short labels of the protections a site uses, for the list."""
+        features = []
+        if site.ip_lists.all():
+            features.append(("Lists", ", ".join(l.name for l in site.ip_lists.all())))
+        if site.rate_limit or site.conn_limit or site.rate_rules.strip():
+            features.append(("Rate limit", "Requests are limited per IP"))
+        if site.bad_behavior:
+            features.append(("Auto ban", "IPs causing many errors are banned"))
+        if site.health_enabled:
+            features.append(("Health check", f"{site.get_health_check_display()}, every {site.health_interval} s"))
+        if site.mtls:
+            features.append(("mTLS", f"Client certificate required{' under ' + site.mtls_path if site.mtls_path else ''}"))
+        if site.cors_origins.strip():
+            features.append(("CORS", site.cors_origins.replace("\n", ", ")))
+        if site.hsts or site.csp or site.frame_options:
+            features.append(("Headers", "Security headers"))
+        if site.client_ip_header:
+            features.append(("Real IP", f"From {site.client_ip_header}"))
+        return features
 
     @staticmethod
     def _attack_counts(sites):

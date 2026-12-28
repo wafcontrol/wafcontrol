@@ -23,11 +23,33 @@ python manage.py migrate</pre>
 
             <div class="row">
                 <div class="col-lg-12">
+                    <div class="row sites-summary">
+                        <div class="col-6 col-md-4 col-xl-2"><div class="iq-card"><div class="iq-card-body py-3">
+                            <small class="text-muted">Sites</small>
+                            <h4 class="mb-0">{{ totals.sites }} <small class="text-muted">{{ totals.enabled }} enabled</small></h4></div></div></div>
+                        <div class="col-6 col-md-4 col-xl-2"><div class="iq-card"><div class="iq-card-body py-3">
+                            <small class="text-muted">With HTTPS</small><h4 class="mb-0">{{ totals.https }}</h4></div></div></div>
+                        <div class="col-6 col-md-4 col-xl-2"><div class="iq-card"><div class="iq-card-body py-3">
+                            <small class="text-muted">Requests 24h</small><h4 class="mb-0">{{ totals.requests }}</h4></div></div></div>
+                        <div class="col-6 col-md-4 col-xl-2"><div class="iq-card"><div class="iq-card-body py-3">
+                            <small class="text-muted">Attacks 24h</small>
+                            <h4 class="mb-0"><a href="{% url 'wafinstaller:waf_attacks' %}">{{ totals.attacks }}</a></h4></div></div></div>
+                        <div class="col-6 col-md-4 col-xl-2"><div class="iq-card"><div class="iq-card-body py-3">
+                            <small class="text-muted">Banned IPs now</small><h4 class="mb-0">{{ totals.bans }}</h4></div></div></div>
+                        <div class="col-6 col-md-4 col-xl-2"><div class="iq-card"><div class="iq-card-body py-3">
+                            <small class="text-muted">Need attention</small>
+                            <h4 class="mb-0 {% if totals.attention %}text-warning{% else %}text-success{% endif %}">{{ totals.attention }}</h4></div></div></div>
+                    </div>
+
                     <div class="iq-card">
-                        <div class="iq-card-header d-flex justify-content-between">
+                        <div class="iq-card-header d-flex flex-wrap justify-content-between align-items-center">
                             <div class="iq-header-title"><h4 class="card-title">Sites</h4></div>
-                            <div class="align-self-center">
-                                <a href="{% url 'wafinstaller:site_add' %}" class="btn btn-sm btn-success">+ New Site</a>
+                            <div class="d-flex align-items-center my-2">
+                                {% if rows|length > 3 %}
+                                    <input type="search" id="siteFilter" class="form-control form-control-sm mr-2" style="width: 220px;"
+                                           placeholder="Search name, domain, backend">
+                                {% endif %}
+                                <a href="{% url 'wafinstaller:site_add' %}" class="btn btn-sm btn-success text-nowrap">+ New Site</a>
                             </div>
                         </div>
                         <div class="iq-card-body">
@@ -35,60 +57,59 @@ python manage.py migrate</pre>
                                 nginx file from these settings, tests it with <code>nginx -t</code> and reloads nginx; a
                                 failed test changes nothing.</p>
                             <div class="table-responsive">
-                                <table class="table table-striped table-bordered mb-0">
-                                    <thead>
+                                <table class="table table-hover mb-0 sites-table" id="sitesTable">
+                                    <thead class="thead-light">
                                     <tr>
                                         <th>Site</th>
-                                        <th>Domains</th>
                                         <th>Serves</th>
                                         <th>HTTPS</th>
                                         <th>WAF</th>
-                                        <th class="text-right text-nowrap">Attacks 24h</th>
-                                        <th>Actions</th>
+                                        <th>Protection</th>
+                                        <th class="text-right text-nowrap">24h</th>
+                                        <th class="text-right">Actions</th>
                                     </tr>
                                     </thead>
                                     <tbody>
                                     {% for row in rows %}
                                         {% with s=row.site %}
-                                        <tr{% if not s.enabled %} class="text-muted"{% endif %}>
-                                            <td class="text-nowrap">
-                                                <a href="{% url 'wafinstaller:site_edit' s.pk %}"><strong>{{ s.name }}</strong></a>
+                                        <tr class="{% if not s.enabled %}site-disabled{% endif %}"
+                                            data-search="{{ s.name }} {{ s.domains }} {{ s.backends }} {{ s.static_root }} {{ s.redirect_to }}">
+                                            <td style="min-width: 200px;">
+                                                <a href="{% url 'wafinstaller:site_edit' s.pk %}" class="font-weight-bold">{{ s.name }}</a>
                                                 {% if not s.enabled %}<span class="badge badge-secondary ml-1">disabled</span>{% endif %}
-                                                {% if row.drifted %}<span class="badge badge-warning ml-1" title="The file was edited outside the panel">edited outside</span>{% endif %}
-                                                {% if row.missing %}<span class="badge badge-warning ml-1" title="The file was deleted outside the panel">file missing</span>{% endif %}
+                                                {% if row.drifted %}<span class="badge badge-warning ml-1" title="The file was edited outside the panel: open the site to review it">edited outside</span>{% endif %}
+                                                {% if row.missing %}<span class="badge badge-warning ml-1" title="The file was deleted outside the panel: open the site and apply it again">file missing</span>{% endif %}
+                                                {% for d in s.domain_list %}<div class="small text-muted text-nowrap">{{ d }}</div>{% endfor %}
                                             </td>
-                                            <td>{% for d in s.domain_list %}<div class="text-nowrap">{{ d }}</div>{% endfor %}</td>
-                                            <td>
+                                            <td style="max-width: 260px;">
                                                 {% if s.site_type == 'proxy' %}
-                                                    {% if s.health_enabled %}
-                                                        {% for url, st in s.health_rows %}<div class="text-nowrap">
-                                                            <span class="badge {% if st.up %}badge-success{% elif st.up is False %}badge-danger{% else %}badge-secondary{% endif %}"
-                                                                  title="{% if st.up %}Up{% elif st.up is False %}Down{% else %}Checking{% endif %}{% if st.detail %}: {{ st.detail }}{% endif %}">&nbsp;</span>
-                                                            <code>{{ url }}</code></div>{% endfor %}
-                                                    {% else %}
-                                                        {% for b in s.backend_list %}<div class="text-nowrap"><code>{{ b }}</code></div>{% endfor %}
-                                                    {% endif %}
-                                                    {% if s.backend_list|length > 1 %}<small class="text-muted">{{ s.get_lb_method_display }}</small>{% endif %}
+                                                    {% for url, st in s.health_rows %}<div class="text-nowrap small">
+                                                        {% if s.health_enabled %}<span class="health-dot {% if st.up %}up{% elif st.up is False %}down{% endif %}"
+                                                              title="{% if st.up %}Up{% elif st.up is False %}Down{% else %}Checking{% endif %}{% if st.detail %}: {{ st.detail }}{% endif %}"></span>{% endif %}
+                                                        <code>{{ url }}</code></div>{% endfor %}
+                                                    {% if s.backend_list|length > 1 %}<small class="text-muted">{{ s.backend_list|length }} servers · {{ s.get_lb_method_display|truncatewords:2 }}</small>{% endif %}
                                                 {% elif s.site_type == 'static' %}
-                                                    <span class="text-muted">files</span> <code>{{ s.static_root }}</code>
+                                                    <span class="badge badge-light">Files</span> <code class="small">{{ s.static_root }}</code>
                                                 {% else %}
-                                                    <span class="text-muted">redirect</span> <code>{{ s.redirect_to }}</code>
+                                                    <span class="badge badge-light">Redirect</span> <code class="small">{{ s.redirect_to }}</code>
                                                 {% endif %}
                                             </td>
-                                            <td>
-                                                {% if s.has_tls %}<span class="badge badge-success">HTTPS</span>
+                                            <td class="text-nowrap">
+                                                {% if s.has_tls %}
+                                                    <span class="badge badge-success" title="{% if s.force_https %}HTTP is redirected to HTTPS{% endif %}">HTTPS</span>
                                                     {% if s.uses_letsencrypt %}
-                                                        {% if row.cert_expires %}<small class="d-block {% if row.cert_due %}text-warning{% else %}text-muted{% endif %}" title="Let's Encrypt certificate, renewed automatically">LE until {{ row.cert_expires|date:"Y-m-d" }}</small>
-                                                        {% else %}<small class="d-block text-danger">no certificate yet</small>{% endif %}
-                                                    {% endif %}
-                                                    {% if s.force_https %}<small class="text-muted d-block">HTTP redirects</small>{% endif %}
-                                                {% else %}<span class="badge badge-light">HTTP</span>{% endif %}
+                                                        {% if row.cert_expires %}<div class="small {% if row.cert_due %}text-warning{% else %}text-muted{% endif %}"
+                                                                                      title="Let's Encrypt, renewed automatically. Valid until {{ row.cert_expires|date:'Y-m-d' }}">LE · {{ row.cert_days }} days</div>
+                                                        {% else %}<div class="small text-danger">no certificate yet</div>{% endif %}
+                                                    {% elif s.tls_mode == 'selfsigned' %}<div class="small text-muted">self-signed</div>
+                                                    {% else %}<div class="small text-muted">own certificate</div>{% endif %}
+                                                {% else %}<span class="badge badge-light">HTTP only</span>{% endif %}
                                             </td>
                                             <td>
-                                                <form method="post" action="{% url 'wafinstaller:site_quick' s.pk %}" class="d-inline">
+                                                <form method="post" action="{% url 'wafinstaller:site_quick' s.pk %}">
                                                     {% csrf_token %}
                                                     <input type="hidden" name="action" value="waf">
-                                                    <select name="waf_mode" class="form-control form-control-sm" style="min-width: 150px;"
+                                                    <select name="waf_mode" class="form-control form-control-sm waf-select waf-{{ s.waf_mode }}" style="width: 135px;"
                                                             onchange="this.form.submit()" title="Change the WAF mode of this site">
                                                         <option value="on" {% if s.waf_mode == 'on' %}selected{% endif %}>On</option>
                                                         <option value="detection" {% if s.waf_mode == 'detection' %}selected{% endif %}>Detection only</option>
@@ -96,28 +117,41 @@ python manage.py migrate</pre>
                                                     </select>
                                                 </form>
                                             </td>
-                                            <td class="text-right">
-                                                <a href="{% url 'wafinstaller:waf_attacks' %}?host={{ s.primary_domain|urlencode }}">{{ row.attacks }}</a>
+                                            <td style="max-width: 240px;">
+                                                {% for label, title in row.features %}<span class="badge badge-pill badge-feature" title="{{ title }}">{{ label }}{% if label == 'Auto ban' and row.bans %} · {{ row.bans }}{% endif %}</span>{% empty %}<small class="text-muted">WAF only</small>{% endfor %}
                                             </td>
-                                            <td class="text-nowrap">
+                                            <td class="text-right text-nowrap small">
+                                                <div title="Requests in the last 24 hours"><a href="{% url 'wafinstaller:site_traffic' s.pk %}">{{ row.requests }}</a> req.</div>
+                                                <div title="Attacks in the last 24 hours"><a href="{% url 'wafinstaller:waf_attacks' %}?host={{ s.primary_domain|urlencode }}"
+                                                     class="{% if row.attacks %}text-danger{% endif %}">{{ row.attacks }}</a> attacks</div>
+                                            </td>
+                                            <td class="text-right text-nowrap">
                                                 <a href="{% url 'wafinstaller:site_edit' s.pk %}" class="btn btn-sm btn-primary">Edit</a>
-                                                <a href="{% url 'wafinstaller:site_traffic' s.pk %}" class="btn btn-sm btn-outline-primary">Traffic</a>
-                                                <form method="post" action="{% url 'wafinstaller:site_quick' s.pk %}" class="d-inline">
-                                                    {% csrf_token %}
-                                                    <input type="hidden" name="action" value="toggle">
-                                                    <button type="submit" class="btn btn-sm btn-outline-secondary">
-                                                        {% if s.enabled %}Disable{% else %}Enable{% endif %}
-                                                    </button>
-                                                </form>
+                                                <div class="btn-group">
+                                                    <button type="button" class="btn btn-sm btn-outline-secondary dropdown-toggle" data-toggle="dropdown"
+                                                            aria-haspopup="true" aria-expanded="false" title="More actions">More</button>
+                                                    <div class="dropdown-menu dropdown-menu-right">
+                                                        <a class="dropdown-item" href="{% url 'wafinstaller:site_traffic' s.pk %}">Traffic</a>
+                                                        <a class="dropdown-item" href="{% url 'wafinstaller:waf_attacks' %}?host={{ s.primary_domain|urlencode }}">Attacks</a>
+                                                        <div class="dropdown-divider"></div>
+                                                        <form method="post" action="{% url 'wafinstaller:site_quick' s.pk %}">
+                                                            {% csrf_token %}
+                                                            <input type="hidden" name="action" value="toggle">
+                                                            <button type="submit" class="dropdown-item">{% if s.enabled %}Disable{% else %}Enable{% endif %} site</button>
+                                                        </form>
+                                                    </div>
+                                                </div>
                                             </td>
                                         </tr>
                                         {% endwith %}
                                     {% empty %}
-                                        <tr><td colspan="7" class="text-center text-muted py-4">
-                                            No sites yet. <a href="{% url 'wafinstaller:site_add' %}">Add your first site</a>:
-                                            a domain, the backend it forwards to, and the protection it gets.
+                                        <tr><td colspan="7" class="text-center text-muted py-5">
+                                            <h5>No sites yet</h5>
+                                            <p class="mb-3">A site is a domain, what it serves (a backend, files or a redirect), and the protection it gets.</p>
+                                            <a href="{% url 'wafinstaller:site_add' %}" class="btn btn-success">+ Add your first site</a>
                                         </td></tr>
                                     {% endfor %}
+                                    <tr id="noMatch" style="display: none;"><td colspan="7" class="text-center text-muted">No site matches.</td></tr>
                                     </tbody>
                                 </table>
                             </div>
@@ -146,4 +180,31 @@ python manage.py migrate</pre>
             {% endif %}
         </div>
     </div>
+    <style>
+        .sites-table td { vertical-align: middle; }
+        .sites-table tr.site-disabled td { opacity: .6; }
+        .sites-summary .iq-card { margin-bottom: 20px; }
+        .badge-feature { background: #e8f0fa; color: #1f5ea8; font-weight: 500; margin: 0 4px 4px 0; }
+        .health-dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: #adb5bd; margin-right: 4px; }
+        .health-dot.up { background: #2e9e5b; }
+        .health-dot.down { background: #d64545; }
+        .waf-select.waf-on { border-color: #2e9e5b; }
+        .waf-select.waf-detection { border-color: #f0a530; }
+        .waf-select.waf-off { border-color: #d64545; color: #d64545; }
+    </style>
+    <script>
+        (function () {
+            var box = document.getElementById('siteFilter');
+            if (!box) { return; }
+            box.addEventListener('input', function () {
+                var q = box.value.trim().toLowerCase(), shown = 0;
+                document.querySelectorAll('#sitesTable tbody tr[data-search]').forEach(function (tr) {
+                    var ok = !q || tr.getAttribute('data-search').toLowerCase().indexOf(q) !== -1;
+                    tr.style.display = ok ? '' : 'none';
+                    if (ok) { shown++; }
+                });
+                document.getElementById('noMatch').style.display = shown ? 'none' : '';
+            });
+        })();
+    </script>
 {% endblock %}

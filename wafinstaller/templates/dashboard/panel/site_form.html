@@ -12,20 +12,40 @@
                 <div class="alert alert-warning">Nginx is not installed on this server: the site cannot be applied.</div>
             {% endif %}
 
-            {% if site and site.pk %}
-                <div class="mb-3 text-right">
-                    <a href="{% url 'wafinstaller:site_traffic' site.pk %}" class="btn btn-sm btn-outline-primary">Traffic of {{ site.name }}</a>
+            <div class="iq-card site-head">
+                <div class="iq-card-body d-flex flex-wrap align-items-center justify-content-between py-3">
+                    <div class="mb-1">
+                        <a href="{% url 'wafinstaller:sites' %}" class="small text-muted">&larr; Sites</a>
+                        <h4 class="mb-0">{% if is_new %}New site{% else %}{{ site.name }}
+                            <small class="text-muted">{{ site.primary_domain }}</small>
+                            {% if not site.enabled %}<span class="badge badge-secondary align-middle">disabled</span>{% endif %}
+                            {% if preview.drifted %}<span class="badge badge-warning align-middle">edited outside</span>{% endif %}
+                        {% endif %}</h4>
+                    </div>
+                    {% if site and site.pk %}
+                        <div class="mb-1">
+                            <a href="{% url 'wafinstaller:site_traffic' site.pk %}" class="btn btn-sm btn-outline-primary">Traffic</a>
+                            <a href="{% url 'wafinstaller:waf_attacks' %}?host={{ site.primary_domain|urlencode }}" class="btn btn-sm btn-outline-primary">Attacks</a>
+                        </div>
+                    {% endif %}
                 </div>
-            {% endif %}
+            </div>
             <form method="post" novalidate id="siteForm">
                 {% csrf_token %}
                 {% for error in form.non_field_errors %}<div class="alert alert-danger">{{ error }}</div>{% endfor %}
                 <div class="row">
                     <div class="col-xl-7">
+                        <ul class="site-tabs" role="tablist">
+                            <li><a href="#tab-general" data-tab="general">General <span class="tab-note" data-note="general"></span></a></li>
+                            <li><a href="#tab-protection" data-tab="protection">Protection <span class="tab-note" data-note="protection"></span></a></li>
+                            <li><a href="#tab-security" data-tab="security">Security <span class="tab-note" data-note="security"></span></a></li>
+                            <li><a href="#tab-pages" data-tab="pages">Pages &amp; CORS <span class="tab-note" data-note="pages"></span></a></li>
+                            <li><a href="#tab-advanced" data-tab="advanced">Advanced <span class="tab-note" data-note="advanced"></span></a></li>
+                        </ul>
+                        <div class="site-pane" data-pane="general">
                         <div class="iq-card">
-                            <div class="iq-card-header d-flex justify-content-between">
-                                <div class="iq-header-title"><h4 class="card-title">1. Domain and type</h4></div>
-                                <a href="{% url 'wafinstaller:sites' %}" class="btn btn-sm btn-secondary align-self-center">Back</a>
+                            <div class="iq-card-header">
+                                <div class="iq-header-title"><h4 class="card-title">Domain and type</h4></div>
                             </div>
                             <div class="iq-card-body">
                                 {% include 'dashboard/panel/_site_field.html' with field=form.name %}
@@ -36,7 +56,7 @@
                         </div>
 
                         <div class="iq-card">
-                            <div class="iq-card-header"><div class="iq-header-title"><h4 class="card-title">2. What the site serves</h4></div></div>
+                            <div class="iq-card-header"><div class="iq-header-title"><h4 class="card-title">What the site serves</h4></div></div>
                             <div class="iq-card-body">
                                 <div data-site-type="proxy">
                                     <div class="form-group">
@@ -118,7 +138,7 @@
                         </div>
 
                         <div class="iq-card">
-                            <div class="iq-card-header"><div class="iq-header-title"><h4 class="card-title">3. Ports and HTTPS</h4></div></div>
+                            <div class="iq-card-header"><div class="iq-header-title"><h4 class="card-title">Ports and HTTPS</h4></div></div>
                             <div class="iq-card-body">
                                 {% include 'dashboard/panel/_site_field.html' with field=form.tls_mode %}
                                 <div class="form-group">
@@ -155,8 +175,10 @@
                             </div>
                         </div>
 
+                        </div>
+                        <div class="site-pane" data-pane="protection">
                         <div class="iq-card">
-                            <div class="iq-card-header"><div class="iq-header-title"><h4 class="card-title">4. Protection</h4></div></div>
+                            <div class="iq-card-header"><div class="iq-header-title"><h4 class="card-title">WAF and access</h4></div></div>
                             <div class="iq-card-body">
                                 {% include 'dashboard/panel/_site_field.html' with field=form.waf_mode %}
                                 <div class="form-group">
@@ -184,7 +206,7 @@
                         </div>
 
                         <div class="iq-card" id="limits">
-                            <div class="iq-card-header"><div class="iq-header-title"><h4 class="card-title">5. Rate limits and automatic bans</h4></div></div>
+                            <div class="iq-card-header"><div class="iq-header-title"><h4 class="card-title">Rate limits and automatic bans</h4></div></div>
                             <div class="iq-card-body">
                                 <div class="form-row">
                                     <div class="col-md-4">{% include 'dashboard/panel/_site_field.html' with field=form.rate_limit %}</div>
@@ -227,8 +249,14 @@
                             </div>
                         </div>
 
+                        </div>
+                        <div class="site-pane" data-pane="security">
                         <div class="iq-card" id="headers">
-                            <div class="iq-card-header"><div class="iq-header-title"><h4 class="card-title">6. Security headers and TLS</h4></div></div>
+                            <div class="iq-card-header d-flex justify-content-between align-items-center">
+                                <div class="iq-header-title"><h4 class="card-title">Security headers and TLS</h4></div>
+                                <button type="button" class="btn btn-sm btn-outline-primary" id="recommended-headers"
+                                        title="HSTS 1 year (with HTTPS), X-Frame-Options SAMEORIGIN, nosniff, Referrer-Policy, hide the version">Use recommended</button>
+                            </div>
                             <div class="iq-card-body">
                                 <div class="form-row">
                                     <div class="col-md-6">{% include 'dashboard/panel/_site_field.html' with field=form.hsts %}</div>
@@ -249,8 +277,10 @@
                             </div>
                         </div>
 
+                        </div>
+                        <div class="site-pane" data-pane="pages">
                         <div class="iq-card" id="pages">
-                            <div class="iq-card-header"><div class="iq-header-title"><h4 class="card-title">7. Error pages, robots.txt, security.txt, CORS</h4></div></div>
+                            <div class="iq-card-header"><div class="iq-header-title"><h4 class="card-title">Error pages, robots.txt, security.txt, CORS</h4></div></div>
                             <div class="iq-card-body">
                                 {% include 'dashboard/panel/_site_field.html' with field=form.error_pages %}
                                 <div id="error-options">{% include 'dashboard/panel/_site_field.html' with field=form.error_contact %}</div>
@@ -270,11 +300,18 @@
                             </div>
                         </div>
 
+                        </div>
+                        <div class="site-pane" data-pane="advanced">
                         <div class="iq-card">
-                            <div class="iq-card-header"><div class="iq-header-title"><h4 class="card-title">8. Advanced</h4></div></div>
+                            <div class="iq-card-header"><div class="iq-header-title"><h4 class="card-title">Advanced</h4></div></div>
                             <div class="iq-card-body">
                                 {% include 'dashboard/panel/_site_field.html' with field=form.custom_snippet %}
                             </div>
+                        </div>
+                        </div>
+                        <div class="d-flex justify-content-between mb-4 site-pager">
+                            <button type="button" class="btn btn-sm btn-outline-secondary" data-step="-1">&larr; Previous</button>
+                            <button type="button" class="btn btn-sm btn-outline-primary" data-step="1">Next &rarr;</button>
                         </div>
                     </div>
 
@@ -355,7 +392,106 @@
         .site-diff .d-h { color: #79c0ff; }
         .site-diff, #pv-file pre { max-height: 60vh; overflow: auto; white-space: pre; }
     </style>
+    <style>
+        .site-tabs { display: flex; flex-wrap: nowrap; overflow-x: auto; list-style: none; padding: 0 0 2px; margin: 0 0 16px; gap: 6px; }
+        .site-tabs a { display: inline-block; padding: 6px 12px; border-radius: 20px; background: #fff; color: #0f2747;
+                       border: 1px solid #dbe4f0; font-weight: 500; font-size: 14px; white-space: nowrap;
+                       transition: background-color .15s, color .15s, border-color .15s; }
+        .site-tabs a:hover { text-decoration: none; border-color: #1f5ea8; }
+        .site-tabs a.active { background: #1f5ea8; color: #fff; border-color: #1f5ea8; }
+        .tab-note { font-size: 11px; margin-left: 2px; opacity: .8; }
+        .tab-note.err { background: #d64545; color: #fff; border-radius: 10px; padding: 1px 7px; opacity: 1; }
+        .site-pane { display: none; }
+        .site-pane.active { display: block; }
+        .site-head h4 small { font-size: 60%; }
+    </style>
     <script>
+        (function () {
+            // Tabs: one group of cards at a time; the form still sends every field.
+            var links = Array.prototype.slice.call(document.querySelectorAll('.site-tabs a'));
+            var panes = Array.prototype.slice.call(document.querySelectorAll('.site-pane'));
+            if (!links.length) { return; }
+            var names = links.map(function (a) { return a.getAttribute('data-tab'); });
+            var ANCHORS = {limits: 'protection', health: 'general', headers: 'security', pages: 'pages'};
+            var current = names[0];
+            function show(name, scroll) {
+                current = name;
+                links.forEach(function (a) { a.classList.toggle('active', a.getAttribute('data-tab') === name); });
+                panes.forEach(function (p) { p.classList.toggle('active', p.getAttribute('data-pane') === name); });
+                var i = names.indexOf(name);
+                document.querySelector('[data-step="-1"]').style.visibility = i > 0 ? 'visible' : 'hidden';
+                document.querySelector('[data-step="1"]').style.visibility = i < names.length - 1 ? 'visible' : 'hidden';
+                if (history.replaceState) { history.replaceState(null, '', '#tab-' + name); }
+                if (scroll) { document.querySelector('.site-tabs').scrollIntoView({behavior: 'smooth', block: 'start'}); }
+            }
+            links.forEach(function (a) {
+                a.addEventListener('click', function (e) { e.preventDefault(); show(a.getAttribute('data-tab')); });
+            });
+            document.querySelectorAll('.site-pager [data-step]').forEach(function (btn) {
+                btn.addEventListener('click', function () {
+                    var i = names.indexOf(current) + parseInt(btn.getAttribute('data-step'), 10);
+                    if (i >= 0 && i < names.length) { show(names[i], true); }
+                });
+            });
+            // Errors: count them on each tab and open the first tab that has one.
+            var firstError = null;
+            panes.forEach(function (p) {
+                var n = p.querySelectorAll('.text-danger.small').length;
+                var note = document.querySelector('[data-note="' + p.getAttribute('data-pane') + '"]');
+                if (n) {
+                    note.textContent = n; note.classList.add('err');
+                    note.title = n + ' field(s) to fix';
+                    if (!firstError) { firstError = p.getAttribute('data-pane'); }
+                }
+            });
+            var hash = location.hash.replace('#', '');
+            var start = firstError || (hash.indexOf('tab-') === 0 ? hash.slice(4) : ANCHORS[hash]) || names[0];
+            show(names.indexOf(start) >= 0 ? start : names[0]);
+            if (ANCHORS[hash] && !firstError) {
+                var el = document.getElementById(hash);
+                if (el) { setTimeout(function () { el.scrollIntoView({block: 'start'}); }, 50); }
+            }
+
+            // Live "N on" next to the tab names.
+            function val(id) { var el = document.getElementById(id); return el ? (el.type === 'checkbox' ? el.checked : el.value.trim()) : ''; }
+            function count(list) { return list.filter(Boolean).length; }
+            function notes() {
+                var on = {
+                    protection: count([val('id_waf_mode') !== 'off',
+                                       document.querySelectorAll('input[name="ip_lists"]:checked').length > 0,
+                                       val('id_client_ip_header'),
+                                       (parseInt(val('id_rate_limit'), 10) || 0) > 0 || (parseInt(val('id_conn_limit'), 10) || 0) > 0 || val('id_rate_rules'),
+                                       val('id_bad_behavior')]),
+                    security: count([val('id_hsts'), val('id_frame_options'), val('id_nosniff'), val('id_referrer_policy'),
+                                     val('id_csp'), val('id_permissions_policy'), val('id_mtls')]),
+                    pages: count([val('id_error_pages'), val('id_robots_txt'), val('id_security_txt'), val('id_cors_origins')]),
+                    advanced: count([val('id_custom_snippet')])
+                };
+                Object.keys(on).forEach(function (k) {
+                    var note = document.querySelector('[data-note="' + k + '"]');
+                    if (note && !note.classList.contains('err')) { note.textContent = on[k] ? '· ' + on[k] + ' on' : ''; }
+                });
+            }
+            document.getElementById('siteForm').addEventListener('change', notes);
+            notes();
+
+            // Recommended security headers.
+            var rec = document.getElementById('recommended-headers');
+            if (rec) {
+                rec.addEventListener('click', function () {
+                    var tls = val('id_tls_mode') && val('id_tls_mode') !== 'none';
+                    var set = function (id, v) { var el = document.getElementById(id); if (!el) { return; }
+                        if (el.type === 'checkbox') { el.checked = v; } else { el.value = v; }
+                        el.dispatchEvent(new Event('change', {bubbles: true})); };
+                    if (tls && !val('id_hsts')) { set('id_hsts', '31536000'); }
+                    if (!val('id_frame_options')) { set('id_frame_options', 'SAMEORIGIN'); }
+                    if (!val('id_referrer_policy')) { set('id_referrer_policy', 'strict-origin-when-cross-origin'); }
+                    set('id_nosniff', true);
+                    set('id_hide_server_version', true);
+                    rec.textContent = tls ? 'Recommended values set' : 'Set (HSTS needs HTTPS)';
+                });
+            }
+        })();
         (function () {
             var type = document.getElementById('id_site_type');
             var tls = document.getElementById('id_tls_mode');

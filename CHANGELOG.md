@@ -42,6 +42,12 @@
   - The lists page shows which managed sites use each list and the feed status, and can be filtered.
   - Check an IP: an address's country, the lists that contain it and, for each managed site, whether it is
     allowed or which list blocks it.
+  - Sites page: summary cards (sites, HTTPS, requests, attacks, banned IPs, sites that need attention), search,
+    a Protection column showing what each site uses, requests and attacks for the last 24 h, certificate days left,
+    and Traffic / Attacks / Disable under a "More" menu.
+  - Site page in tabs (General, Protection, Security, Pages & CORS, Advanced) with Previous/Next. Each tab shows
+    how many options are on, a tab with an error shows the count and opens first, and "Use recommended" fills
+    the usual security headers.
   - Rate limits per site: requests per second per IP (with burst), open connections per IP, and limits for
     specific paths (`/login 5r/m burst=3`). Extra requests get 429.
   - Automatic ban (bad behavior): an IP that gets N responses with chosen status codes within a period is
