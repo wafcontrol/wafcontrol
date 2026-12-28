@@ -1,3 +1,4 @@
+from collections import Counter
 from datetime import datetime, timedelta, timezone as dt_timezone
 from unittest import mock
 
@@ -179,6 +180,7 @@ from wafinstaller.helper.server_conf import NginxConfManager
 from wafinstaller.models import IpList, Site
 from wafinstaller.sites import validators
 from wafinstaller.sites.forms import SiteForm
+from wafinstaller.sites.assets import SiteAssets
 from wafinstaller.sites.renderer import NginxSiteRenderer
 from wafinstaller.sites.service import SiteConfigError, SiteConfigService, SiteDriftError
 
@@ -272,6 +274,8 @@ class _TempNginxMixin:
                               lambda _self: (self.nginx_ok, "" if self.nginx_ok else "nginx: [emerg] bad")),
             mock.patch.object(NginxConfManager, "reload", lambda _self: "Saved and Nginx reloaded."),
             mock.patch("wafinstaller.sites.service.LOCK_PATH", os.path.join(self.conf_dir, ".lock")),
+            mock.patch.object(SiteAssets, "BASE_DIR", os.path.join(self.conf_dir, "sites")),
+            mock.patch.object(SiteAssets, "LOG_DIR", os.path.join(self.conf_dir, "log")),
         ]
         for p in patches:
             p.start()
@@ -358,6 +362,175 @@ class BackendHealthTests(TestCase):
         site.health_state = {"_at": now.isoformat()}
         self.assertFalse(BackendHealth(site).is_due(now + timedelta(seconds=10)))
         self.assertTrue(BackendHealth(site).is_due(now + timedelta(seconds=30)))
+
+
+def make_ca_pem():
+    from datetime import datetime as _dt, timedelta as _td, timezone as _tz
+    from cryptography import x509
+    from cryptography.hazmat.primitives import hashes, serialization
+    from cryptography.hazmat.primitives.asymmetric import ec
+    from cryptography.x509.oid import NameOID
+    key = ec.generate_private_key(ec.SECP256R1())
+    name = x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, "Test CA")])
+    now = _dt.now(_tz.utc)
+    cert = (x509.CertificateBuilder().subject_name(name).issuer_name(name).public_key(key.public_key())
+            .serial_number(1).not_valid_before(now).not_valid_after(now + _td(days=1)).sign(key, hashes.SHA256()))
+    return cert.public_bytes(serialization.Encoding.PEM).decode()
+
+
+class SiteProtectionTests(_TempNginxMixin, TestCase):
+    """Rate limits, bans, headers, TLS, error pages, robots/security.txt, CORS, self-signed, mTLS."""
+
+    def full_site(self, **extra):
+        values = dict(name="feat", domains="feat.example.com", backends="http://127.0.0.1:8093",
+                      tls_mode=Site.TLS_SELFSIGNED, force_https=True, rate_limit=5, rate_burst=5, conn_limit=20,
+                      rate_rules="/login 3r/m\n/api/ 20r/s burst=10", bad_behavior=True,
+                      hsts="31536000-sub-preload", frame_options="DENY", nosniff=True,
+                      referrer_policy="no-referrer", csp="default-src 'self'", error_pages=True,
+                      error_contact="help@example.com", robots_txt="User-agent: *", security_txt="Contact: x",
+                      cors_origins="https://app.example.com\nhttps://*.example.org", cors_credentials=True,
+                      mtls=True, mtls_ca=make_ca_pem(), mtls_path="/admin")
+        values.update(extra)
+        return Site.objects.create(**values)
+
+    def test_render_every_feature(self):
+        site = self.full_site()
+        conf = NginxSiteRenderer().render(site, [])
+        for expected in [
+            "log_format wafc_site_feat '$msec\\t",
+            "limit_req_zone $binary_remote_addr zone=wafc_site_feat:10m rate=5r/s;",
+            '"~^/login" $binary_remote_addr;', "zone=wafc_site_feat_r1:10m rate=20r/s;",
+            "limit_req zone=wafc_site_feat_r1 burst=10 nodelay;", "limit_conn wafc_site_feat_conn 20;",
+            f"include {SiteAssets.path(site, 'bans.conf')};",
+            'add_header Strict-Transport-Security "max-age=31536000; includeSubDomains; preload" always;',
+            'add_header Content-Security-Policy "default-src \'self\'" always;', "server_tokens off;",
+            '"~*^https://[a-z0-9.-]+\\.example\\.org$" $http_origin;', "if ($wafc_site_feat_preflight) { return 204; }",
+            "ssl_verify_client optional;", 'if ($wafc_mtls ~ "^1:(?!SUCCESS$)") { return 403; }',
+            "error_page 429 /__wafc_error/429.html;", "ssi on;", "location = /robots.txt {",
+            f"ssl_certificate {SiteAssets.selfsigned_paths(site)[0]};", 'modsecurity_transaction_id "$request_id";',
+            "proxy_hide_header Access-Control-Allow-Origin;", "proxy_hide_header X-Powered-By;",
+        ]:
+            self.assertIn(expected, conf)
+        bootstrap = NginxSiteRenderer().render(site, [], bootstrap=True)
+        self.assertIn("return 503;", bootstrap)  # mTLS site stays closed while served over plain HTTP
+
+    def test_apply_writes_site_files(self):
+        site = self.full_site()
+        self.service().apply(site)
+        page = open(os.path.join(SiteAssets.errors_dir(site), "403.html")).read()
+        self.assertIn('<!--# echo var="request_id"', page)
+        self.assertIn("help@example.com", page)
+        from cryptography import x509
+        cert = x509.load_pem_x509_certificate(open(SiteAssets.selfsigned_paths(site)[0], "rb").read())
+        self.assertEqual(cert.extensions.get_extension_for_class(x509.SubjectAlternativeName).value
+                         .get_values_for_type(x509.DNSName), ["feat.example.com"])
+        self.assertTrue(os.path.isfile(SiteAssets.path(site, "mtls-ca.pem")))
+        self.assertIn("Managed by OWASP WafControl", open(SiteAssets.path(site, "bans.conf")).read())
+        site.robots_txt = ""
+        self.service().apply(site)
+        self.assertFalse(os.path.exists(SiteAssets.path(site, "robots.txt")))
+        self.service().remove(site)
+        self.assertFalse(os.path.exists(SiteAssets.folder(site)))
+
+    def test_validators(self):
+        rules = validators.parse_rate_rules("/login  5r/m burst=3\n\n/api/ 20r/s")
+        self.assertEqual([r.line() for r in rules], ["/login 5r/m burst=3", "/api/ 20r/s"])
+        for bad in ["/login", "/ 5r/s", "login 5r/s", "/x 5r/h", "/x 5r/s nope=1", "/a 1r/s\n/a 2r/s",
+                    "/__wafc/x 1r/s", "/a;b 1r/s", '/a" 1r/s']:
+            with self.assertRaises(ValidationError, msg=bad):
+                validators.parse_rate_rules(bad)
+        self.assertEqual(validators.parse_cors_origins("https://A.example.com/"), ["https://a.example.com"])
+        for bad in ["javascript:alert(1)", "https://a.com/path", "*\nhttps://a.com", "https://a.com\"x"]:
+            with self.assertRaises(ValidationError, msg=bad):
+                validators.parse_cors_origins(bad)
+        for bad in ['a"b', "a\\b", "$host", "a{b"]:
+            with self.assertRaises(ValidationError, msg=bad):
+                validators.validate_header_value(bad, "X")
+        with self.assertRaises(ValidationError):
+            validators.validate_ca_pem("not a cert")
+        self.assertTrue(validators.validate_ca_pem(make_ca_pem()).startswith("-----BEGIN CERTIFICATE-----"))
+
+    def test_form_rules(self):
+        form = SiteForm(data=dict(SITE_FORM, hsts="31536000", cors_origins="*", cors_credentials="on",
+                                  mtls="on", mtls_ca=make_ca_pem(), rate_rules="/login 5r/m"))
+        self.assertFalse(form.is_valid())
+        self.assertEqual(set(form.errors), {"hsts", "cors_credentials", "mtls"})
+        form = SiteForm(data=dict(SITE_FORM, tls_mode="selfsigned", listen_ports="80\n443 ssl", force_https="",
+                                  mtls="on", mtls_ca=make_ca_pem()))
+        self.assertFalse(form.is_valid())
+        self.assertIn("plain HTTP", str(form.errors["mtls"]))  # whole-site mTLS needs the HTTPS redirect
+        form = SiteForm(data=dict(SITE_FORM, tls_mode="selfsigned", listen_ports="80\n443 ssl", force_https="on",
+                                  mtls="on", mtls_ca=make_ca_pem(), rate_rules="/login  5r/m", bad_behavior="on",
+                                  bb_statuses="404,  403", bb_exempt="10.0.0.5\n10.1.0.0/16"))
+        self.assertTrue(form.is_valid(), form.errors)
+        self.assertEqual((form.cleaned_data["rate_rules"], form.cleaned_data["bb_statuses"]),
+                         ("/login 5r/m", "403 404"))
+        self.assertEqual(form.cleaned_data["bb_ban_time"], 3600)
+
+
+class SiteTrafficTests(_TempNginxMixin, TestCase):
+
+    def setUp(self):
+        super().setUp()
+        os.makedirs(SiteAssets.LOG_DIR, exist_ok=True)
+        self.site = Site.objects.create(name="feat", domains="feat.example.com", backends="http://127.0.0.1:8093",
+                                        bad_behavior=True, bb_statuses="404", bb_threshold=3, bb_period=60,
+                                        bb_ban_time=600, bb_exempt="10.9.0.0/16")
+
+    def log(self, *lines):
+        with open(SiteAssets.log_path(self.site), "a") as f:
+            for ts, ip, status, uri in lines:
+                f.write(f"{ts}\t{ip}\t{status}\t100\t0.010\tGET\t{uri}?x=1\tid{ts}\n")
+
+    def test_reader_stats_and_ban(self):
+        from wafinstaller.models import BannedIp, SiteTraffic
+        from wafinstaller.sites.traffic import process_all_sites
+        t = int(timezone.now().timestamp())
+        self.log((t, "192.0.2.1", 200, "/"), (t, "192.0.2.1", 404, "/a"), (t + 1, "192.0.2.1", 404, "/b"),
+                 (t + 1, "10.9.1.1", 404, "/x"), (t + 1, "10.9.1.1", 404, "/x"), (t + 1, "10.9.1.1", 404, "/x"))
+        process_all_sites()
+        self.assertFalse(BannedIp.objects.exists())  # 2 of 3; the other IP is exempt
+        self.log((t + 2, "192.0.2.1", 404, "/c"))
+        self.assertEqual(process_all_sites()[0], "feat: banned 192.0.2.1")
+        self.assertIn("deny 192.0.2.1;", open(SiteAssets.path(self.site, "bans.conf")).read())
+        rows = SiteTraffic.objects.filter(site=self.site)
+        self.assertEqual(sum(r.requests for r in rows), 7)
+        self.assertEqual(sum(r.status_4xx for r in rows), 6)
+        merged = Counter()
+        for r in rows:
+            merged.update(r.top_paths)
+        self.assertEqual(merged["/x"], 3)  # query string dropped
+        process_all_sites()  # nothing new: nothing read twice
+        self.assertEqual(sum(SiteTraffic.objects.filter(site=self.site).values_list("requests", flat=True)), 7)
+        BannedIp.objects.update(until=timezone.now() - timedelta(seconds=1))
+        process_all_sites()
+        self.assertNotIn("deny", open(SiteAssets.path(self.site, "bans.conf")).read().split("\n", 1)[1])
+
+    def test_rotation_and_partial_line(self):
+        from wafinstaller.sites.traffic import AccessLogReader
+        path = SiteAssets.log_path(self.site)
+        self.log((1, "192.0.2.1", 200, "/"))
+        with open(path, "a") as f:
+            f.write("2\t192.0.2.1\t200")  # line still being written
+        reader = AccessLogReader()
+        self.assertEqual(len(reader.read(self.site)), 1)
+        with open(path, "a") as f:
+            f.write("\t5\t0.1\tGET\t/\tid\n")
+        self.assertEqual(len(reader.read(self.site)), 1)
+        os.remove(path)
+        self.log((3, "192.0.2.1", 200, "/"))  # rotated: new file
+        self.assertEqual(len(reader.read(self.site)), 1)
+
+    def test_pages(self):
+        from wafinstaller.models import BannedIp
+        get_user_model().objects.create_superuser("root", "r@example.com", "pw")
+        self.client.login(username="root", password="pw")
+        BannedIp.objects.create(site=self.site, ip="192.0.2.7", until=timezone.now() + timedelta(hours=1))
+        self.assertContains(self.client.get(reverse("wafinstaller:site_edit", args=[self.site.pk])), "192.0.2.7")
+        self.client.post(reverse("wafinstaller:site_unban", args=[self.site.pk]), {"ip": "192.0.2.7"})
+        self.assertFalse(BannedIp.objects.exists())
+        self.assertContains(self.client.get(reverse("wafinstaller:site_traffic", args=[self.site.pk]) + "?range=7d"),
+                            "Requests by status")
 
 
 class SiteServiceTests(_TempNginxMixin, TestCase):

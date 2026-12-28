@@ -15,7 +15,7 @@ from wafinstaller.views import (
     IpListRefreshGeoView, IpListRefreshFeedsView, GeoDatabaseView, AttackRequestView,
     MailSettingsView, ReportListView, ReportFormView, ReportDeleteView, ReportSendNowView, ReportPdfView,
 )
-from wafinstaller.sites.views import SiteDeleteView, SiteFormView, SiteListView, SiteQuickView, SiteHealthCheckView
+from wafinstaller.sites.views import SiteDeleteView, SiteFormView, SiteListView, SiteQuickView, SiteHealthCheckView, SiteUnbanView, SiteTrafficView
 
 app_name = 'wafinstaller'
 urlpatterns = [
@@ -81,6 +81,8 @@ urlpatterns = [
     path('dashboard/sites/<int:site_id>/delete/', SiteDeleteView.as_view(), name='site_delete'),
     path('dashboard/sites/<int:site_id>/quick/', SiteQuickView.as_view(), name='site_quick'),
     path('dashboard/sites/<int:site_id>/health/', SiteHealthCheckView.as_view(), name='site_health'),
+    path('dashboard/sites/<int:site_id>/unban/', SiteUnbanView.as_view(), name='site_unban'),
+    path('dashboard/sites/<int:site_id>/traffic/', SiteTrafficView.as_view(), name='site_traffic'),
     path('dashboard/ip-lists/', IpListListView.as_view(), name='ip_lists'),
     path('dashboard/ip-lists/add/', IpListCreateView.as_view(), name='ip_list_add'),
     path('dashboard/ip-lists/<int:list_id>/', IpListEditView.as_view(), name='ip_list_edit'),

@@ -14,6 +14,7 @@ from django.utils import timezone
 
 from wafinstaller.helper.server_conf import NginxConfManager, ServerConfManager
 from wafinstaller.sites.acme import EMAIL_SETTING, AcmeError, LetsEncryptClient
+from wafinstaller.sites.assets import SiteAssets
 from wafinstaller.sites.renderer import NginxSiteRenderer, SiteRenderer, SiteRenderError
 
 FILE_PREFIX = "wafc-site-"
@@ -73,6 +74,7 @@ class SiteConfigService:
         self.renderer = renderer or NginxSiteRenderer()
         self.lock_path = lock_path
         self.acme = acme or LetsEncryptClient()
+        self.assets = SiteAssets()
 
     # ---------- read ----------
 
@@ -144,6 +146,11 @@ class SiteConfigService:
                     "The file on disk was edited outside the panel since WafControl last wrote it. "
                     "Review the difference and tick 'Overwrite manual changes' to replace it.")
             notes = []
+            if site.enabled:
+                try:
+                    notes += self.assets.write(site)  # files the new config points to, before the test
+                except OSError as e:
+                    raise SiteConfigError(f"Cannot write the site's files: {e}") from e
             if self.needs_certificate(site):
                 notes.append(self._obtain_certificate(site, current))
             if content == current and not notes:
@@ -164,6 +171,7 @@ class SiteConfigService:
         with config_lock(self.lock_path):
             current = self.current(site)
             if current is None:
+                self.assets.remove(site)
                 return "No config file to remove."
             if not is_managed(current):
                 raise SiteConfigError("The config file was not created by WafControl; it was left in place.")
@@ -173,7 +181,9 @@ class SiteConfigService:
                 self._write(site, current)
                 raise SiteConfigError(f"{self.manager.label} config test failed, the file was kept:\n"
                                       f"{self._trim(output)}")
-            return self.manager.reload()
+            message = self.manager.reload()
+        self.assets.remove(site)
+        return message
 
     # ---------- internals ----------
 

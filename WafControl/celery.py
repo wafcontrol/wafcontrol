@@ -44,6 +44,11 @@ app.conf.beat_schedule = {
         'schedule': 5.0,
         'options': {'expires': 4},
     },
+    'process-site-logs-every-10-seconds': {
+        'task': 'wafinstaller.tasks.process_site_logs',
+        'schedule': 10.0,
+        'options': {'expires': 9},
+    },
     'renew-site-certificates-daily': {
         'task': 'wafinstaller.tasks.renew_site_certificates',
         'schedule': crontab(hour=4, minute=17),

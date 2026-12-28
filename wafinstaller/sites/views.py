@@ -142,7 +142,18 @@ class SiteFormView(SiteMixin, View):
             "file_path": service.path_for(site) if site else "",
             "nginx_installed": service.manager.is_installed(),
             "cloudflare_ranges": list(validators.CLOUDFLARE_RANGES),
+            "active_bans": self._active_bans(site),
         })
+
+    @staticmethod
+    def _active_bans(site):
+        from wafinstaller.models import BannedIp
+        if site is None or not site.pk:
+            return None
+        try:
+            return list(BannedIp.objects.filter(site=site, until__gt=timezone.now())[:200])
+        except Exception:  # table missing before migrate
+            return None
 
 
 class SiteDeleteView(SiteMixin, View):
@@ -198,3 +209,40 @@ class SiteHealthCheckView(SiteMixin, View):
         (messages.warning if change else messages.success)(
             request, f"Health check: {'; '.join(rows)}." + (f" Config updated: {change}." if change else ""))
         return redirect(reverse("wafinstaller:site_edit", args=[site.pk]) + "#health")
+
+
+class SiteUnbanView(SiteMixin, View):
+    """Lift a ban (or all bans) of a site now."""
+
+    def post(self, request, site_id):
+        from wafinstaller.models import BannedIp
+        from wafinstaller.sites.traffic import BanList
+        site = self.get_site(site_id)
+        ip = request.POST.get("ip", "")
+        bans = BannedIp.objects.filter(site=site)
+        if ip != "*":
+            bans = bans.filter(ip=ip)
+        count = bans.delete()[0]
+        try:
+            BanList().sync(site)
+            messages.success(request, f"{count} ban(s) lifted." if count else "Nothing to unban.")
+        except SiteConfigError as e:
+            messages.error(request, str(e))
+        return redirect(reverse("wafinstaller:site_edit", args=[site.pk]) + "#limits")
+
+
+class SiteTrafficView(SiteMixin, View):
+    """Requests, status codes, response time, bandwidth and top IPs/paths of one site."""
+    template_name = "dashboard/panel/site_traffic.html"
+    RANGES = {"1h": (timedelta(hours=1), 60), "24h": (timedelta(hours=24), 600), "7d": (timedelta(days=7), 3600)}
+
+    def get(self, request, site_id):
+        from wafinstaller.sites.stats import TrafficReport
+        site = self.get_site(site_id)
+        key = request.GET.get("range") if request.GET.get("range") in self.RANGES else "24h"
+        span, step = self.RANGES[key]
+        report = TrafficReport(site, timezone.now() - span, step)
+        return render(request, self.template_name, {
+            "site": site, "range": key, "ranges": list(self.RANGES), "report": report.summary(),
+            "series": report.series(),
+        })

@@ -12,6 +12,11 @@
                 <div class="alert alert-warning">Nginx is not installed on this server: the site cannot be applied.</div>
             {% endif %}
 
+            {% if site and site.pk %}
+                <div class="mb-3 text-right">
+                    <a href="{% url 'wafinstaller:site_traffic' site.pk %}" class="btn btn-sm btn-outline-primary">Traffic of {{ site.name }}</a>
+                </div>
+            {% endif %}
             <form method="post" novalidate id="siteForm">
                 {% csrf_token %}
                 {% for error in form.non_field_errors %}<div class="alert alert-danger">{{ error }}</div>{% endfor %}
@@ -178,8 +183,95 @@
                             </div>
                         </div>
 
+                        <div class="iq-card" id="limits">
+                            <div class="iq-card-header"><div class="iq-header-title"><h4 class="card-title">5. Rate limits and automatic bans</h4></div></div>
+                            <div class="iq-card-body">
+                                <div class="form-row">
+                                    <div class="col-md-4">{% include 'dashboard/panel/_site_field.html' with field=form.rate_limit %}</div>
+                                    <div class="col-md-4">{% include 'dashboard/panel/_site_field.html' with field=form.rate_burst %}</div>
+                                    <div class="col-md-4">{% include 'dashboard/panel/_site_field.html' with field=form.conn_limit %}</div>
+                                </div>
+                                {% include 'dashboard/panel/_site_field.html' with field=form.rate_rules %}
+                                <hr>
+                                {% include 'dashboard/panel/_site_field.html' with field=form.bad_behavior %}
+                                <div id="bb-options">
+                                    {% include 'dashboard/panel/_site_field.html' with field=form.bb_statuses %}
+                                    <div class="form-row">
+                                        <div class="col-md-4">{% include 'dashboard/panel/_site_field.html' with field=form.bb_threshold %}</div>
+                                        <div class="col-md-4">{% include 'dashboard/panel/_site_field.html' with field=form.bb_period %}</div>
+                                        <div class="col-md-4">{% include 'dashboard/panel/_site_field.html' with field=form.bb_ban_time %}</div>
+                                    </div>
+                                    {% include 'dashboard/panel/_site_field.html' with field=form.bb_exempt %}
+                                    {% if site and site.pk and active_bans is not None %}
+                                        <label>Banned now</label>
+                                        {% if active_bans %}
+                                            <table class="table table-sm table-bordered mb-2">
+                                                <thead class="thead-light"><tr><th>IP</th><th>Reason</th><th>Until</th><th></th></tr></thead>
+                                                <tbody>
+                                                {% for ban in active_bans %}
+                                                    <tr>
+                                                        <td><code>{{ ban.ip }}</code></td>
+                                                        <td><small>{{ ban.reason }}</small></td>
+                                                        <td class="text-nowrap"><small>{{ ban.until|date:"Y-m-d H:i" }}</small></td>
+                                                        <td><button type="submit" form="unban-form" name="ip" value="{{ ban.ip }}" class="btn btn-sm btn-link p-0">Unban</button></td>
+                                                    </tr>
+                                                {% endfor %}
+                                                </tbody>
+                                            </table>
+                                            <button type="submit" form="unban-form" name="ip" value="*" class="btn btn-sm btn-outline-secondary mb-2">Unban all</button>
+                                        {% else %}
+                                            <p class="small text-muted">No IP is banned.</p>
+                                        {% endif %}
+                                    {% endif %}
+                                </div>
+                            </div>
+                        </div>
+
+                        <div class="iq-card" id="headers">
+                            <div class="iq-card-header"><div class="iq-header-title"><h4 class="card-title">6. Security headers and TLS</h4></div></div>
+                            <div class="iq-card-body">
+                                <div class="form-row">
+                                    <div class="col-md-6">{% include 'dashboard/panel/_site_field.html' with field=form.hsts %}</div>
+                                    <div class="col-md-6">{% include 'dashboard/panel/_site_field.html' with field=form.tls_profile %}</div>
+                                    <div class="col-md-6">{% include 'dashboard/panel/_site_field.html' with field=form.frame_options %}</div>
+                                    <div class="col-md-6">{% include 'dashboard/panel/_site_field.html' with field=form.referrer_policy %}</div>
+                                </div>
+                                {% include 'dashboard/panel/_site_field.html' with field=form.csp %}
+                                {% include 'dashboard/panel/_site_field.html' with field=form.permissions_policy %}
+                                {% include 'dashboard/panel/_site_field.html' with field=form.nosniff %}
+                                {% include 'dashboard/panel/_site_field.html' with field=form.hide_server_version %}
+                                <hr>
+                                {% include 'dashboard/panel/_site_field.html' with field=form.mtls %}
+                                <div id="mtls-options">
+                                    {% include 'dashboard/panel/_site_field.html' with field=form.mtls_ca %}
+                                    {% include 'dashboard/panel/_site_field.html' with field=form.mtls_path %}
+                                </div>
+                            </div>
+                        </div>
+
+                        <div class="iq-card" id="pages">
+                            <div class="iq-card-header"><div class="iq-header-title"><h4 class="card-title">7. Error pages, robots.txt, security.txt, CORS</h4></div></div>
+                            <div class="iq-card-body">
+                                {% include 'dashboard/panel/_site_field.html' with field=form.error_pages %}
+                                <div id="error-options">{% include 'dashboard/panel/_site_field.html' with field=form.error_contact %}</div>
+                                <div class="form-row">
+                                    <div class="col-md-6">{% include 'dashboard/panel/_site_field.html' with field=form.robots_txt %}</div>
+                                    <div class="col-md-6">{% include 'dashboard/panel/_site_field.html' with field=form.security_txt %}</div>
+                                </div>
+                                <hr>
+                                {% include 'dashboard/panel/_site_field.html' with field=form.cors_origins %}
+                                <div id="cors-options">
+                                    <div class="form-row">
+                                        <div class="col-md-6">{% include 'dashboard/panel/_site_field.html' with field=form.cors_methods %}</div>
+                                        <div class="col-md-6">{% include 'dashboard/panel/_site_field.html' with field=form.cors_headers %}</div>
+                                    </div>
+                                    {% include 'dashboard/panel/_site_field.html' with field=form.cors_credentials %}
+                                </div>
+                            </div>
+                        </div>
+
                         <div class="iq-card">
-                            <div class="iq-card-header"><div class="iq-header-title"><h4 class="card-title">5. Advanced</h4></div></div>
+                            <div class="iq-card-header"><div class="iq-header-title"><h4 class="card-title">8. Advanced</h4></div></div>
                             <div class="iq-card-body">
                                 {% include 'dashboard/panel/_site_field.html' with field=form.custom_snippet %}
                             </div>
@@ -250,6 +342,7 @@
                 </form>
                     {% if site and site.pk %}
                         <form id="health-now" method="post" action="{% url 'wafinstaller:site_health' site.pk %}">{% csrf_token %}</form>
+                        <form id="unban-form" method="post" action="{% url 'wafinstaller:site_unban' site.pk %}">{% csrf_token %}</form>
                     {% endif %}
             {% endif %}
         </div>
@@ -283,6 +376,22 @@
         })();
 
         // Backend group editor: rows <-> the backends textarea (one server per line).
+        (function () {
+            // Show the options of a feature only when it is on.
+            function toggle(controlId, boxId, isOn) {
+                var control = document.getElementById(controlId), box = document.getElementById(boxId);
+                if (!control || !box) { return; }
+                function sync() { box.style.display = isOn(control) ? '' : 'none'; }
+                control.addEventListener('change', sync);
+                control.addEventListener('input', sync);
+                sync();
+            }
+            var checked = function (el) { return el.checked; };
+            toggle('id_bad_behavior', 'bb-options', checked);
+            toggle('id_mtls', 'mtls-options', checked);
+            toggle('id_error_pages', 'error-options', checked);
+            toggle('id_cors_origins', 'cors-options', function (el) { return el.value.trim() !== ''; });
+        })();
         (function () {
             var mode = document.getElementById('id_health_check');
             var box = document.getElementById('health-options');

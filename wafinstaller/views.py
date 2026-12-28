@@ -307,7 +307,10 @@ class WafAttacksView(LoginRequiredMixin, ListView):
         start_date = self.request.GET.get("start_date")
         end_date = self.request.GET.get("end_date")
         host = self.request.GET.get("host")
+        request_id = (self.request.GET.get("request_id") or "").strip()
 
+        if request_id:  # shown on the sites' error pages
+            qs = qs.filter(txn_id=request_id)
         if ip:
             qs = qs.filter(ip__icontains=ip)
         if rule_id:

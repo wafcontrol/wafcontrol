@@ -101,6 +101,7 @@ python manage.py migrate</pre>
                                             </td>
                                             <td class="text-nowrap">
                                                 <a href="{% url 'wafinstaller:site_edit' s.pk %}" class="btn btn-sm btn-primary">Edit</a>
+                                                <a href="{% url 'wafinstaller:site_traffic' s.pk %}" class="btn btn-sm btn-outline-primary">Traffic</a>
                                                 <form method="post" action="{% url 'wafinstaller:site_quick' s.pk %}" class="d-inline">
                                                     {% csrf_token %}
                                                     <input type="hidden" name="action" value="toggle">

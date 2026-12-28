@@ -203,8 +203,10 @@ class Site(models.Model):
     TLS_NONE = "none"
     TLS_LETSENCRYPT = "letsencrypt"
     TLS_FILES = "files"
+    TLS_SELFSIGNED = "selfsigned"
     TLS_CHOICES = [(TLS_NONE, "HTTP only"), (TLS_LETSENCRYPT, "HTTPS with Let's Encrypt (automatic)"),
-                   (TLS_FILES, "HTTPS with my own certificate files")]
+                   (TLS_FILES, "HTTPS with my own certificate files"),
+                   (TLS_SELFSIGNED, "HTTPS with a self-signed certificate (testing, internal sites)")]
 
     WAF_ON = "on"
     WAF_DETECTION = "detection"
@@ -275,6 +277,56 @@ class Site(models.Model):
     trusted_proxies = models.TextField(blank=True, default="")
     custom_snippet = models.TextField(blank=True)
 
+    # ---- Rate limiting (per visitor IP); 0 = off
+    rate_limit = models.PositiveIntegerField(default=0)            # requests per second
+    rate_burst = models.PositiveIntegerField(default=20)
+    conn_limit = models.PositiveIntegerField(default=0)            # open connections
+    rate_rules = models.TextField(blank=True, default="")          # "/login 5r/m burst=3", one per line
+
+    # ---- Automatic ban of IPs that cause many error responses
+    bad_behavior = models.BooleanField(default=False)
+    bb_statuses = models.CharField(max_length=128, blank=True, default="400 401 403 404 405 429 444")
+    bb_threshold = models.PositiveIntegerField(default=30)
+    bb_period = models.PositiveIntegerField(default=60)
+    bb_ban_time = models.PositiveIntegerField(default=3600)
+    bb_exempt = models.TextField(blank=True, default="")
+    # Reader state of the site's access log and of the bad behavior counters (kept by the log task).
+    log_state = models.JSONField(default=dict, blank=True)
+
+    # ---- Security headers and TLS
+    HSTS_CHOICES = [("", "Off"), ("15768000", "6 months"), ("31536000", "1 year"),
+                    ("31536000-sub", "1 year, with subdomains"),
+                    ("31536000-sub-preload", "1 year, with subdomains, preload")]
+    FRAME_CHOICES = [("", "Off"), ("SAMEORIGIN", "SAMEORIGIN (only this site may frame it)"),
+                     ("DENY", "DENY (no site may frame it)")]
+    REFERRER_CHOICES = [("", "Off")] + [(v, v) for v in (
+        "no-referrer", "same-origin", "strict-origin", "strict-origin-when-cross-origin", "no-referrer-when-downgrade")]
+    TLS_PROFILE_CHOICES = [("intermediate", "TLS 1.2 and 1.3, strong ciphers (recommended)"),
+                           ("modern", "TLS 1.3 only")]
+    hsts = models.CharField(max_length=24, blank=True, default="", choices=HSTS_CHOICES)
+    frame_options = models.CharField(max_length=12, blank=True, default="", choices=FRAME_CHOICES)
+    nosniff = models.BooleanField(default=False)
+    referrer_policy = models.CharField(max_length=40, blank=True, default="", choices=REFERRER_CHOICES)
+    csp = models.CharField(max_length=2048, blank=True, default="")
+    permissions_policy = models.CharField(max_length=1024, blank=True, default="")
+    hide_server_version = models.BooleanField(default=True)
+    tls_profile = models.CharField(max_length=12, default="intermediate", choices=TLS_PROFILE_CHOICES)
+
+    # ---- Error pages, robots.txt, security.txt, CORS
+    error_pages = models.BooleanField(default=False)
+    error_contact = models.CharField(max_length=255, blank=True, default="")
+    robots_txt = models.TextField(blank=True, default="")
+    security_txt = models.TextField(blank=True, default="")
+    cors_origins = models.TextField(blank=True, default="")
+    cors_methods = models.CharField(max_length=128, blank=True, default="GET, POST, OPTIONS")
+    cors_headers = models.CharField(max_length=255, blank=True, default="Content-Type, Authorization")
+    cors_credentials = models.BooleanField(default=False)
+
+    # ---- Client certificates (mTLS)
+    mtls = models.BooleanField(default=False)
+    mtls_ca = models.TextField(blank=True, default="")             # PEM of the CA that signs client certs
+    mtls_path = models.CharField(max_length=255, blank=True, default="")  # empty: the whole site
+
     applied_hash = models.CharField(max_length=64, blank=True, default="")
     applied_at = models.DateTimeField(null=True, blank=True)
     created_at = models.DateTimeField(auto_now_add=True)
@@ -330,8 +382,44 @@ class Site(models.Model):
 
     @property
     def has_tls(self):
-        return self.tls_mode in (self.TLS_FILES, self.TLS_LETSENCRYPT)
+        return self.tls_mode in (self.TLS_FILES, self.TLS_LETSENCRYPT, self.TLS_SELFSIGNED)
 
     @property
     def uses_letsencrypt(self):
         return self.tls_mode == self.TLS_LETSENCRYPT
+
+
+class BannedIp(models.Model):
+    """An IP banned from a site by the bad behavior check (or by hand), until `until`."""
+    site = models.ForeignKey(Site, on_delete=models.CASCADE, related_name="bans")
+    ip = models.GenericIPAddressField()
+    reason = models.CharField(max_length=255, blank=True, default="")
+    created_at = models.DateTimeField(auto_now_add=True)
+    until = models.DateTimeField(db_index=True)
+
+    class Meta:
+        ordering = ["-created_at"]
+        unique_together = [("site", "ip")]
+
+    def __str__(self):
+        return f"{self.ip} on {self.site_id}"
+
+
+class SiteTraffic(models.Model):
+    """Requests of one site in one minute, from its access log."""
+    site = models.ForeignKey(Site, on_delete=models.CASCADE, related_name="traffic")
+    minute = models.DateTimeField(db_index=True)
+    requests = models.PositiveIntegerField(default=0)
+    status_2xx = models.PositiveIntegerField(default=0)
+    status_3xx = models.PositiveIntegerField(default=0)
+    status_4xx = models.PositiveIntegerField(default=0)
+    status_5xx = models.PositiveIntegerField(default=0)
+    blocked = models.PositiveIntegerField(default=0)        # 403, 429, 444: refused by the WAF, lists, limits
+    bytes_sent = models.BigIntegerField(default=0)
+    time_total = models.FloatField(default=0)               # seconds, for the average response time
+    top_ips = models.JSONField(default=dict, blank=True)    # up to 20 per minute
+    top_paths = models.JSONField(default=dict, blank=True)
+
+    class Meta:
+        ordering = ["minute"]
+        unique_together = [("site", "minute")]

@@ -36,7 +36,13 @@ MAX_SNIPPET_DEPTH = 2
 
 
 def split_lines(text: str) -> List[str]:
+    """Words (domains, ports...): any whitespace separates them."""
     return [v for v in (text or "").split() if v]
+
+
+def text_lines(text: str) -> List[str]:
+    """Non-empty lines, stripped."""
+    return [v.strip() for v in (text or "").splitlines() if v.strip()]
 
 
 def validate_site_name(name: str) -> str:
@@ -475,4 +481,160 @@ def validate_health_path(value: str) -> str:
     value = (value or "/").strip()
     if not value.startswith("/") or any(c.isspace() or ord(c) < 32 for c in value) or len(value) > 255:
         raise ValidationError("The path starts with / and has no spaces, e.g. /health or /status?full=0.")
+    return value
+
+
+# ---------------------------------------------------------------- rate limits, bans, headers, CORS, mTLS
+
+URL_PATH_RE = re.compile(r"^/[A-Za-z0-9._~%/@+:=,!-]*$")
+RESERVED_PATHS = ("/.well-known/acme-challenge", "/__wafc")
+MAX_RATE_RULES = 10
+RATE_RE = re.compile(r"^(\d{1,5})r/([sm])$")
+
+
+@dataclass
+class RateRule:
+    path: str
+    rate: int
+    per: str          # "s" or "m"
+    burst: int = 0
+
+    @property
+    def nginx_rate(self) -> str:
+        return f"{self.rate}r/{self.per}"
+
+    def line(self) -> str:
+        return f"{self.path} {self.nginx_rate}" + (f" burst={self.burst}" if self.burst else "")
+
+
+def validate_url_path(value: str, label: str = "Path") -> str:
+    value = (value or "").strip()
+    if not URL_PATH_RE.match(value) or len(value) > 200 or "//" in value or "/../" in value + "/":
+        raise ValidationError(f"{label}: '{value}' must start with / and use only URL characters, e.g. /login.")
+    if any(value.startswith(p) for p in RESERVED_PATHS):
+        raise ValidationError(f"{label}: '{value}' is used by WafControl itself.")
+    return value
+
+
+def path_regex(path: str) -> str:
+    """nginx regex matching a validated path prefix."""
+    return "^" + re.sub(r"([.+:=,!@%~])", r"\\\1", path)
+
+
+def parse_rate_rules(text: str) -> List[RateRule]:
+    """`/login 5r/m burst=3` per line: requests per second (r/s) or minute (r/m) per IP on that path."""
+    rules, seen = [], set()
+    for line in text_lines(text):
+        parts = line.split()
+        if len(parts) not in (2, 3):
+            raise ValidationError(f"'{line}': write a path, a rate and an optional burst, e.g. /login 5r/m burst=3.")
+        path = validate_url_path(parts[0], "Rate rule")
+        if path == "/":
+            raise ValidationError("Rate rule '/': use the site-wide limit above for the whole site.")
+        match = RATE_RE.match(parts[1])
+        if not match or not 1 <= int(match.group(1)) <= 10000:
+            raise ValidationError(f"'{line}': the rate is like 10r/s (per second) or 30r/m (per minute).")
+        burst = 0
+        if len(parts) == 3:
+            if not parts[2].startswith("burst="):
+                raise ValidationError(f"'{line}': the third part is burst=N.")
+            burst = _int_option(parts[2][6:], "burst", 0, 10000, line)
+        if path in seen:
+            raise ValidationError(f"'{path}' has two rate rules.")
+        seen.add(path)
+        rules.append(RateRule(path, int(match.group(1)), match.group(2), burst))
+    if len(rules) > MAX_RATE_RULES:
+        raise ValidationError(f"At most {MAX_RATE_RULES} rate rules.")
+    return rules
+
+
+def parse_status_list(text: str) -> List[int]:
+    codes = sorted({c for c in parse_status_ranges(text)})
+    if len(codes) > 50:
+        raise ValidationError("At most 50 status codes.")
+    return codes
+
+
+def parse_networks(text: str, label: str) -> List[str]:
+    nets = []
+    for raw in re.split(r"[\s,]+", (text or "").strip()):
+        if not raw:
+            continue
+        try:
+            net = ipaddress.ip_network(raw, strict=False)
+        except ValueError:
+            raise ValidationError(f"{label}: '{raw}' is not an IP address or CIDR range.")
+        if str(net) not in nets:
+            nets.append(str(net))
+    if len(nets) > 200:
+        raise ValidationError(f"{label}: at most 200 entries.")
+    return nets
+
+
+def validate_header_value(value: str, label: str) -> str:
+    """A value placed in double quotes in nginx: no quote, backslash, variable or control character."""
+    value = " ".join((value or "").split())
+    if any(c in value for c in '"\\${}') or any(ord(c) < 32 for c in value):
+        raise ValidationError(f'{label}: the characters " \\ $ {{ }} are not allowed.')
+    return value
+
+
+TOKEN_LIST_RE = re.compile(r"^[A-Za-z0-9-]+(\s*,\s*[A-Za-z0-9-]+)*$")
+
+
+def validate_token_list(value: str, label: str) -> str:
+    value = (value or "").strip()
+    if value and not TOKEN_LIST_RE.match(value):
+        raise ValidationError(f"{label}: names separated by commas, e.g. GET, POST.")
+    return ", ".join(v.strip() for v in value.split(",")) if value else ""
+
+
+ORIGIN_RE = re.compile(rf"^https?://(\*\.)?(?:{_LABEL}\.)*{_LABEL}(:\d{{1,5}})?$")
+
+
+def parse_cors_origins(text: str) -> List[str]:
+    """Allowed origins, one per line: `https://app.example.com`, `https://*.example.com`, or `*`."""
+    origins = []
+    for raw in split_lines(text):
+        value = raw.strip().rstrip("/").lower()
+        if value != "*" and not ORIGIN_RE.match(value):
+            raise ValidationError(f"CORS: '{raw}' is not an origin like https://app.example.com.")
+        if value not in origins:
+            origins.append(value)
+    if "*" in origins and len(origins) > 1:
+        raise ValidationError("CORS: '*' already allows every origin; remove the others.")
+    if len(origins) > 50:
+        raise ValidationError("CORS: at most 50 origins.")
+    return origins
+
+
+def origin_regex(origin: str) -> str:
+    scheme, rest = origin.split("://", 1)
+    host = re.escape(rest).replace(r"\*\.", r"[a-z0-9.-]+\.")
+    return f"~*^{scheme}://{host}$"
+
+
+def validate_text_file(value: str, label: str, limit: int = 32768) -> str:
+    value = (value or "").replace("\r\n", "\n").strip()
+    if len(value.encode()) > limit:
+        raise ValidationError(f"{label}: at most {limit // 1024} KB.")
+    if any(ord(c) < 32 and c not in "\n\t" for c in value):
+        raise ValidationError(f"{label}: plain text only.")
+    return value
+
+
+def validate_ca_pem(value: str) -> str:
+    """One or more PEM certificates (the CA that signs client certificates)."""
+    from cryptography import x509
+    value = (value or "").strip()
+    if not value:
+        raise ValidationError("Paste the CA certificate (PEM) that signs the client certificates.")
+    try:
+        certs = x509.load_pem_x509_certificates(value.encode())
+    except ValueError:
+        raise ValidationError("Not a PEM certificate (-----BEGIN CERTIFICATE----- ...).")
+    if not certs or len(value) > 65536:
+        raise ValidationError("Paste one or more PEM certificates (up to 64 KB).")
+    if "PRIVATE KEY" in value:
+        raise ValidationError("Paste only the certificate, never a private key.")
     return value

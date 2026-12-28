@@ -412,6 +412,11 @@ def delete_old_attacks():
     deleted_count, _ = Attack.objects.filter(timestamp__lt=cutoff).delete()
     # Requests no longer referenced by any attack (bodies/headers can be large).
     AttackRequest.objects.filter(attacks__isnull=True).delete()
+    try:  # per-minute site traffic follows the same retention
+        from wafinstaller.models import SiteTraffic
+        SiteTraffic.objects.filter(minute__lt=cutoff).delete()
+    except Exception:
+        pass
     return f"Deleted {deleted_count} old attacks."
 
 
@@ -587,4 +592,14 @@ def check_backend_health():
     try:
         return "; ".join(check_due_sites()) or "No change."
     except Exception as e:  # columns missing before migrate, etc.
+        return f"skipped: {e}"
+
+
+@shared_task
+def process_site_logs():
+    """Read the sites' access logs: traffic statistics, bad behavior bans and ban expiry (every 10 seconds)."""
+    from wafinstaller.sites.traffic import process_all_sites
+    try:
+        return "; ".join(process_all_sites()) or "No change."
+    except Exception as e:  # tables missing before migrate, etc.
         return f"skipped: {e}"

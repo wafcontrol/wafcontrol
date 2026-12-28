@@ -42,6 +42,24 @@
   - The lists page shows which managed sites use each list and the feed status, and can be filtered.
   - Check an IP: an address's country, the lists that contain it and, for each managed site, whether it is
     allowed or which list blocks it.
+  - Rate limits per site: requests per second per IP (with burst), open connections per IP, and limits for
+    specific paths (`/login 5r/m burst=3`). Extra requests get 429.
+  - Automatic ban (bad behavior): an IP that gets N responses with chosen status codes within a period is
+    banned from the site for a set time (`deny` in a per-site include, nginx reloaded). Exempt IPs/ranges,
+    list of current bans with Unban on the site page; bans expire on their own.
+  - Security headers and TLS per site: HSTS, X-Frame-Options, X-Content-Type-Options, Referrer-Policy,
+    Content-Security-Policy, Permissions-Policy, hide the nginx version and X-Powered-By; TLS 1.2+1.3 with
+    strong ciphers, or TLS 1.3 only.
+  - Error pages: WafControl pages for 400/403/404/429/5xx produced by nginx (the backend's own pages are kept),
+    with the request ID and an optional contact. The request ID is ModSecurity's transaction ID, so it can be
+    searched in Attacks (new "Request ID" filter).
+  - robots.txt and security.txt per site, and CORS (allowed origins with wildcards, methods, headers,
+    credentials; preflight answered by nginx).
+  - Self-signed certificate as an HTTPS option (generated with the site's domains, renewed before expiry).
+  - Client certificates (mTLS) for the whole site or one path, from a pasted CA certificate.
+  - Traffic page per site: requests by status, blocked requests, 4xx/5xx, response time, bandwidth, top IPs
+    and paths (1 h, 24 h, 7 days). Each site now logs to `/var/log/nginx/wafc-site-<name>.access.log`, read
+    by the `process_site_logs` task every 10 seconds; data follows the attack retention setting.
   - Backend health check (optional, per site): TCP connect or an HTTP request to a path with expected status
     codes, every N seconds. After N failures in a row a server is written as `down` in the site's upstream and
     nginx is reloaded; after N successes it comes back. If every server fails, none is taken out. Status per

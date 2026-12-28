@@ -1,0 +1,98 @@
+{% extends 'dashboard/main/main.html' %}
+{% block title %}Traffic of {{ site.name }} - Owasp Wafcontrol{% endblock %}
+
+{% block content %}
+    <div id="content-page" class="content-page">
+        <div class="container-fluid">
+            <div class="d-flex flex-wrap align-items-center justify-content-between mb-3">
+                <h4 class="mb-2">Traffic of <a href="{% url 'wafinstaller:site_edit' site.pk %}">{{ site.name }}</a>
+                    <small class="text-muted">{{ site.primary_domain }}</small></h4>
+                <div class="btn-group mb-2">
+                    {% for r in ranges %}
+                        <a href="?range={{ r }}" class="btn btn-sm {% if r == range %}btn-primary{% else %}btn-outline-primary{% endif %}">{{ r }}</a>
+                    {% endfor %}
+                </div>
+            </div>
+            {% if not report.has_data %}
+                <div class="alert alert-info">No traffic recorded in this period. Statistics come from the site's access log
+                    and appear within a minute of the first requests (after the site was applied with this version).</div>
+            {% endif %}
+            <div class="row">
+                <div class="col-6 col-lg-2"><div class="iq-card"><div class="iq-card-body">
+                    <small class="text-muted">Requests</small><h4 class="mb-0">{{ report.requests }}</h4></div></div></div>
+                <div class="col-6 col-lg-2"><div class="iq-card"><div class="iq-card-body">
+                    <small class="text-muted">Blocked (403/429/444)</small><h4 class="mb-0">{{ report.blocked }}
+                    <small class="text-muted">{{ report.blocked_pct }}%</small></h4></div></div></div>
+                <div class="col-6 col-lg-2"><div class="iq-card"><div class="iq-card-body">
+                    <small class="text-muted">Client errors (4xx)</small><h4 class="mb-0">{{ report.status_4xx }}</h4></div></div></div>
+                <div class="col-6 col-lg-2"><div class="iq-card"><div class="iq-card-body">
+                    <small class="text-muted">Server errors (5xx)</small><h4 class="mb-0 {% if report.server_errors_pct > 1 %}text-danger{% endif %}">{{ report.status_5xx }}
+                    <small class="text-muted">{{ report.server_errors_pct }}%</small></h4></div></div></div>
+                <div class="col-6 col-lg-2"><div class="iq-card"><div class="iq-card-body">
+                    <small class="text-muted">Avg. response time</small><h4 class="mb-0">{{ report.avg_ms }} ms</h4></div></div></div>
+                <div class="col-6 col-lg-2"><div class="iq-card"><div class="iq-card-body">
+                    <small class="text-muted">Bandwidth</small><h4 class="mb-0">{{ report.bandwidth }}</h4></div></div></div>
+            </div>
+            <div class="iq-card">
+                <div class="iq-card-header"><div class="iq-header-title"><h4 class="card-title">Requests by status</h4></div></div>
+                <div class="iq-card-body"><div id="traffic-chart"></div></div>
+            </div>
+            <div class="iq-card">
+                <div class="iq-card-header"><div class="iq-header-title"><h4 class="card-title">Response time (ms)</h4></div></div>
+                <div class="iq-card-body"><div id="time-chart"></div></div>
+            </div>
+            <div class="row">
+                <div class="col-lg-6"><div class="iq-card">
+                    <div class="iq-card-header"><div class="iq-header-title"><h4 class="card-title">Top IPs</h4></div></div>
+                    <div class="iq-card-body">
+                        <table class="table table-sm mb-0">
+                            {% for ip, count in report.top_ips %}
+                                <tr><td><code>{{ ip }}</code></td><td class="text-right">{{ count }}</td>
+                                    <td class="text-right"><a href="{% url 'wafinstaller:ip_lists' %}?ip={{ ip }}#check-ip" class="small">Check</a>
+                                        · <a href="{% url 'wafinstaller:waf_attacks' %}?ip={{ ip }}" class="small">Attacks</a></td></tr>
+                            {% empty %}<tr><td class="text-muted">No data.</td></tr>{% endfor %}
+                        </table>
+                    </div>
+                </div></div>
+                <div class="col-lg-6"><div class="iq-card">
+                    <div class="iq-card-header"><div class="iq-header-title"><h4 class="card-title">Top paths</h4></div></div>
+                    <div class="iq-card-body">
+                        <table class="table table-sm mb-0" style="table-layout: fixed;">
+                            {% for path, count in report.top_paths %}
+                                <tr><td style="overflow: hidden; text-overflow: ellipsis; white-space: nowrap;"><code title="{{ path }}">{{ path }}</code></td>
+                                    <td class="text-right" style="width: 90px;">{{ count }}</td></tr>
+                            {% empty %}<tr><td class="text-muted">No data.</td></tr>{% endfor %}
+                        </table>
+                    </div>
+                </div></div>
+            </div>
+            <p class="small text-muted">Top IPs and paths are approximate: each minute keeps its 20 busiest.</p>
+        </div>
+    </div>
+    {{ series|json_script:"traffic-series" }}
+    <script>
+        document.addEventListener('DOMContentLoaded', function () {
+            if (typeof ApexCharts === 'undefined') { return; }
+            var s = JSON.parse(document.getElementById('traffic-series').textContent);
+            var pts = function (values) { return s.x.map(function (x, i) { return [x, values[i]]; }); };
+            var common = {
+                chart: {height: 300, stacked: true, toolbar: {show: false}, zoom: {enabled: false}, animations: {enabled: false}},
+                xaxis: {type: 'datetime', labels: {datetimeUTC: false}},
+                dataLabels: {enabled: false}, legend: {position: 'top'},
+                tooltip: {x: {format: 'yyyy-MM-dd HH:mm'}}
+            };
+            new ApexCharts(document.getElementById('traffic-chart'), Object.assign({}, common, {
+                chart: Object.assign({}, common.chart, {type: 'bar'}),
+                colors: ['#2e9e5b', '#3aa0d6', '#f0a530', '#d64545'],
+                plotOptions: {bar: {columnWidth: '90%'}},
+                series: [{name: '2xx', data: pts(s.status_2xx)}, {name: '3xx', data: pts(s.status_3xx)},
+                         {name: '4xx', data: pts(s.status_4xx)}, {name: '5xx', data: pts(s.status_5xx)}]
+            })).render();
+            new ApexCharts(document.getElementById('time-chart'), Object.assign({}, common, {
+                chart: Object.assign({}, common.chart, {type: 'area', height: 220, stacked: false}),
+                colors: ['#1f5ea8'], stroke: {width: 2, curve: 'smooth'},
+                series: [{name: 'Avg. ms', data: pts(s.avg_ms)}]
+            })).render();
+        });
+    </script>
+{% endblock %}

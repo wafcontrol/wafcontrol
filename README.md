@@ -62,6 +62,10 @@ See [CHANGELOG.md](./CHANGELOG.md) for what changed and any extra steps for each
   - Put a website behind the WAF by filling in a form, without writing nginx config: domains, reverse proxy, static files or redirect, ports, WAF mode (on, detection only, off), IP and Geo lists, upload limit.  
   - **Load balancing**: a group of backend servers with weights, failure limits and backup servers, spread by round robin, least connections, IP hash, URL hash or random. A site can listen on several ports, each marked SSL or not.  
   - **Backend health check** (optional): TCP or HTTP probes; a failing server is taken out of the group until it recovers.  
+  - **Rate limits and automatic bans**: per IP and per path; IPs that cause many errors are banned for a while.  
+  - **Security headers and TLS**: HSTS, CSP, X-Frame-Options and more, TLS profile, self-signed certificates, client certificates (mTLS).  
+  - **Error pages, robots.txt, security.txt, CORS**: branded error pages show a request ID you can search in Attacks.  
+  - **Traffic per site**: requests, status codes, blocked requests, response time, top IPs and paths.  
   - **HTTPS with Let's Encrypt**: the panel requests the certificate when you apply and renews it automatically. Your own certificate files are supported too.  
   - Preview the generated file and the changes before applying. Every change is tested with `nginx -t`; a failed test changes nothing.  
   - Hand-written config files keep working and stay editable in the Nginx Config editor.

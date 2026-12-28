@@ -21,6 +21,13 @@ class SiteForm(forms.ModelForm):
             "static_root", "redirect_to", "redirect_keep_path",
             "tls_mode", "certificate_path", "certificate_key_path", "force_https",
             "waf_mode", "ip_lists", "client_ip_header", "trusted_proxies", "max_body_mb", "custom_snippet",
+            "rate_limit", "rate_burst", "conn_limit", "rate_rules",
+            "bad_behavior", "bb_statuses", "bb_threshold", "bb_period", "bb_ban_time", "bb_exempt",
+            "hsts", "frame_options", "nosniff", "referrer_policy", "csp", "permissions_policy",
+            "hide_server_version", "tls_profile",
+            "error_pages", "error_contact", "robots_txt", "security_txt",
+            "cors_origins", "cors_methods", "cors_headers", "cors_credentials",
+            "mtls", "mtls_ca", "mtls_path",
         ]
         labels = {
             "site_type": "Site type", "enabled": "Enabled",
@@ -37,6 +44,22 @@ class SiteForm(forms.ModelForm):
             "health_check": "Health check", "health_path": "Path", "health_status": "Healthy status codes",
             "health_interval": "Every (seconds)", "health_timeout": "Timeout (seconds)",
             "health_fails": "Down after failures", "health_passes": "Up after successes",
+            "rate_limit": "Requests per second per IP", "rate_burst": "Burst", "conn_limit": "Open connections per IP",
+            "rate_rules": "Limits for specific paths",
+            "bad_behavior": "Ban IPs that cause many errors", "bb_statuses": "Status codes counted",
+            "bb_threshold": "Ban after", "bb_period": "Within (seconds)", "bb_ban_time": "Ban for (seconds)",
+            "bb_exempt": "Never ban",
+            "hsts": "HSTS (HTTPS only, remembered by browsers)", "frame_options": "X-Frame-Options",
+            "nosniff": "X-Content-Type-Options: nosniff", "referrer_policy": "Referrer-Policy",
+            "csp": "Content-Security-Policy", "permissions_policy": "Permissions-Policy",
+            "hide_server_version": "Hide the nginx version and X-Powered-By", "tls_profile": "TLS versions",
+            "error_pages": "Show WafControl error pages (403, 404, 429, 5xx) with the request ID",
+            "error_contact": "Contact shown on error pages",
+            "robots_txt": "robots.txt", "security_txt": "security.txt",
+            "cors_origins": "Allowed origins", "cors_methods": "Allowed methods", "cors_headers": "Allowed request headers",
+            "cors_credentials": "Allow credentials (cookies)",
+            "mtls": "Require a client certificate (mTLS)", "mtls_ca": "CA certificate (PEM)",
+            "mtls_path": "Only for this path",
         }
         help_texts = {
             "name": "Used in the config file name (wafc-site-&lt;name&gt;.conf). Lowercase letters, digits and '-'.",
@@ -58,6 +81,25 @@ class SiteForm(forms.ModelForm):
                                 "real IP. IP lists, Geo lists, the WAF and the attack log then use that IP.",
             "trusted_proxies": "IPs or CIDR ranges of the proxies that send the header, one per line. The header is "
                                "ignored from any other address, so visitors cannot fake their IP.",
+            "rate_limit": "0 = no limit. Extra requests get <code>429 Too Many Requests</code>.",
+            "rate_burst": "Requests allowed above the rate in a short burst.",
+            "conn_limit": "0 = no limit.",
+            "rate_rules": "One per line: path, rate per second (<code>r/s</code>) or minute (<code>r/m</code>), "
+                          "optional burst. E.g. <code>/login 5r/m burst=3</code>, <code>/api/ 20r/s</code>.",
+            "bb_statuses": "Codes or ranges, e.g. <code>400 401 403 404 405 429 444</code>.",
+            "bb_threshold": "Responses with those codes from one IP.",
+            "bb_exempt": "IPs or CIDR ranges, one per line (your office, monitoring).",
+            "csp": "E.g. <code>default-src 'self'; img-src 'self' data:</code>. Test it first: a wrong policy breaks pages.",
+            "permissions_policy": "E.g. <code>camera=(), microphone=(), geolocation=()</code>.",
+            "error_contact": "Optional, e.g. support@example.com. The visitor gives the request ID, which you can "
+                             "search in Attacks.",
+            "robots_txt": "Served at <code>/robots.txt</code>. Empty = the backend's file (if any).",
+            "security_txt": "Served at <code>/.well-known/security.txt</code>, e.g. "
+                            "<code>Contact: mailto:security@example.com</code> and <code>Expires: 2027-12-31T00:00:00Z</code>.",
+            "cors_origins": "One per line: <code>https://app.example.com</code>, <code>https://*.example.com</code>, "
+                            "or <code>*</code> for any. Empty = CORS off.",
+            "mtls_ca": "Only browsers or clients with a certificate signed by this CA get in.",
+            "mtls_path": "E.g. <code>/admin</code>. Empty = the whole site.",
             "custom_snippet": "Optional. Placed inside the <code>server { }</code> block. "
                               "<code>include</code>, <code>load_module</code> and Lua/Perl/JS directives are not allowed.",
         }
@@ -70,6 +112,18 @@ class SiteForm(forms.ModelForm):
                 "placeholder": "add_header X-Frame-Options SAMEORIGIN always;\nmodsecurity_rules 'SecRuleRemoveById 942100';",
             }),
             "ip_lists": forms.CheckboxSelectMultiple,
+            "rate_rules": forms.Textarea(attrs={"rows": 3, "spellcheck": "false", "style": "font-family: monospace;",
+                                                "placeholder": "/login 5r/m burst=3\n/api/ 20r/s"}),
+            "bb_exempt": forms.Textarea(attrs={"rows": 2, "spellcheck": "false", "style": "font-family: monospace;"}),
+            "csp": forms.TextInput(attrs={"spellcheck": "false", "style": "font-family: monospace;"}),
+            "robots_txt": forms.Textarea(attrs={"rows": 4, "spellcheck": "false", "style": "font-family: monospace;",
+                                                "placeholder": "User-agent: *\nDisallow: /admin/"}),
+            "security_txt": forms.Textarea(attrs={"rows": 4, "spellcheck": "false", "style": "font-family: monospace;",
+                                                  "placeholder": "Contact: mailto:security@example.com\nExpires: 2027-12-31T00:00:00Z"}),
+            "cors_origins": forms.Textarea(attrs={"rows": 2, "spellcheck": "false", "style": "font-family: monospace;",
+                                                  "placeholder": "https://app.example.com"}),
+            "mtls_ca": forms.Textarea(attrs={"rows": 4, "spellcheck": "false", "style": "font-family: monospace;",
+                                             "placeholder": "-----BEGIN CERTIFICATE-----"}),
             "trusted_proxies": forms.Textarea(attrs={"rows": 3, "spellcheck": "false", "style": "font-family: monospace;",
                                                      "placeholder": "10.0.0.0/8\n192.0.2.10"}),
         }
@@ -89,6 +143,10 @@ class SiteForm(forms.ModelForm):
         self.fields["acme_email"].initial = (
             AppSetting.objects.filter(key=EMAIL_SETTING).values_list("value", flat=True).first() or "")
         self.fields["lb_method"].required = False  # empty = round robin
+        self.fields["tls_profile"].required = False  # empty = intermediate
+        for name in self.NUMBER_LIMITS:  # empty = the default
+            self.fields[name].required = False
+            self.fields[name].widget.attrs.update(min=self.NUMBER_LIMITS[name][0], max=self.NUMBER_LIMITS[name][1])
         for name in self.HEALTH_LIMITS:  # only needed when the health check is on; empty = default
             self.fields[name].required = False
             self.fields[name].widget.attrs.update(min=self.HEALTH_LIMITS[name][0], max=self.HEALTH_LIMITS[name][1])
@@ -174,7 +232,46 @@ class SiteForm(forms.ModelForm):
         self._clean_lists(data.get("ip_lists") or [])
         self._clean_client_ip(data)
         self._clean_health(data)
+        self._clean_protection(data)
         return data
+
+    NUMBER_LIMITS = {"rate_limit": (0, 100000), "rate_burst": (0, 100000), "conn_limit": (0, 100000),
+                     "bb_threshold": (1, 100000), "bb_period": (1, 86400), "bb_ban_time": (60, 31536000)}
+
+    def _clean_protection(self, data):
+        data["tls_profile"] = data.get("tls_profile") or "intermediate"
+        for name, (low, high) in self.NUMBER_LIMITS.items():
+            value = data.get(name)
+            if value is None:
+                data[name] = value = Site._meta.get_field(name).default
+            if not low <= value <= high:
+                self.add_error(name, f"From {low} to {high}.")
+        self._field("rate_rules", lambda v: "\n".join(r.line() for r in validators.parse_rate_rules(v)))
+        if data.get("bad_behavior"):
+            self._field("bb_statuses", lambda v: " ".join(map(str, validators.parse_status_list(v))),
+                        required="Enter the status codes to count.")
+        self._field("bb_exempt", lambda v: "\n".join(validators.parse_networks(v, "Never ban")))
+        self._field("csp", lambda v: validators.validate_header_value(v, "Content-Security-Policy"))
+        self._field("permissions_policy", lambda v: validators.validate_header_value(v, "Permissions-Policy"))
+        self._field("error_contact", lambda v: validators.validate_header_value(v, "Contact"))
+        self._field("robots_txt", lambda v: validators.validate_text_file(v, "robots.txt"))
+        self._field("security_txt", lambda v: validators.validate_text_file(v, "security.txt"))
+        self._field("cors_origins", lambda v: "\n".join(validators.parse_cors_origins(v)))
+        self._field("cors_methods", lambda v: validators.validate_token_list(v, "Allowed methods"))
+        self._field("cors_headers", lambda v: validators.validate_token_list(v, "Allowed request headers"))
+        if data.get("cors_credentials") and (data.get("cors_origins") or "").strip() == "*":
+            self.add_error("cors_credentials", "Browsers refuse credentials with origin '*': list the origins.")
+        tls = data.get("tls_mode") not in (None, "", Site.TLS_NONE)
+        if data.get("hsts") and not tls:
+            self.add_error("hsts", "HSTS needs HTTPS: choose a certificate in section 3.")
+        if data.get("mtls"):
+            if not tls:
+                self.add_error("mtls", "Client certificates need HTTPS: choose a certificate in section 3.")
+            self._field("mtls_ca", validators.validate_ca_pem, required="Paste the CA certificate (PEM).")
+            self._field("mtls_path", lambda v: validators.validate_url_path(v, "Path") if v else "")
+            if tls and not data.get("mtls_path") and self.instance.http_ports and not data.get("force_https"):
+                self.add_error("mtls", "Visitors on plain HTTP would skip the certificate check: tick "
+                                       "'Redirect HTTP to HTTPS' or keep only SSL ports.")
 
     HEALTH_LIMITS = {"health_interval": (5, 3600), "health_timeout": (1, 60),
                      "health_fails": (1, 20), "health_passes": (1, 20)}
