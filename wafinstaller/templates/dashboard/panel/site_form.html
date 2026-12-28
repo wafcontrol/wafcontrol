@@ -34,7 +34,37 @@
                             <div class="iq-card-header"><div class="iq-header-title"><h4 class="card-title">2. What the site serves</h4></div></div>
                             <div class="iq-card-body">
                                 <div data-site-type="proxy">
-                                    {% include 'dashboard/panel/_site_field.html' with field=form.backends %}
+                                    <div class="form-group">
+                                        <label class="d-flex justify-content-between align-items-center">
+                                            <span>{{ form.backends.label }}</span>
+                                            <a href="#" class="small" id="backends-as-text">Edit as text</a>
+                                        </label>
+                                        <div class="table-responsive" id="backends-editor">
+                                            <table class="table table-sm table-bordered mb-2">
+                                                <thead class="thead-light">
+                                                    <tr>
+                                                        <th style="min-width: 220px;">Server address</th>
+                                                        <th style="width: 90px;">Weight</th>
+                                                        <th style="width: 95px;">Max fails</th>
+                                                        <th style="width: 120px;">Fail timeout (s)</th>
+                                                        <th style="width: 130px;">Role</th>
+                                                        <th style="width: 44px;"></th>
+                                                    </tr>
+                                                </thead>
+                                                <tbody id="backends-rows"></tbody>
+                                            </table>
+                                            <button type="button" class="btn btn-sm btn-outline-primary" id="backend-add">+ Add server</button>
+                                        </div>
+                                        <div id="backends-text" style="display: none;">
+                                            {{ form.backends }}
+                                            <small class="form-text text-muted">One server per line: URL, then optional
+                                                <code>weight=3</code> <code>max_fails=2</code> <code>fail_timeout=10s</code>
+                                                and <code>backup</code> or <code>down</code>.</small>
+                                        </div>
+                                        <small class="form-text text-muted">{{ form.backends.help_text|safe }}</small>
+                                        {% for error in form.backends.errors %}<div class="text-danger small" style="white-space: pre-wrap;">{{ error }}</div>{% endfor %}
+                                    </div>
+                                    {% include 'dashboard/panel/_site_field.html' with field=form.lb_method %}
                                     {% include 'dashboard/panel/_site_field.html' with field=form.preserve_host %}
                                     {% include 'dashboard/panel/_site_field.html' with field=form.websocket %}
                                     {% include 'dashboard/panel/_site_field.html' with field=form.proxy_timeout %}
@@ -56,6 +86,10 @@
                                     <div class="col-md-6">{% include 'dashboard/panel/_site_field.html' with field=form.tls_mode %}</div>
                                     <div class="col-md-3">{% include 'dashboard/panel/_site_field.html' with field=form.http_port %}</div>
                                     <div class="col-md-3" data-tls>{% include 'dashboard/panel/_site_field.html' with field=form.https_port %}</div>
+                                </div>
+                                <div class="row">
+                                    <div class="col-md-6">{% include 'dashboard/panel/_site_field.html' with field=form.extra_http_ports %}</div>
+                                    <div class="col-md-6" data-tls>{% include 'dashboard/panel/_site_field.html' with field=form.extra_https_ports %}</div>
                                 </div>
                                 <div data-tls-mode="letsencrypt">
                                     <p class="small text-muted">WafControl asks Let's Encrypt for a free certificate when
@@ -198,6 +232,88 @@
             type.addEventListener('change', sync);
             tls.addEventListener('change', sync);
             sync();
+        })();
+
+        // Backend group editor: rows <-> the backends textarea (one server per line).
+        (function () {
+            var text = document.getElementById('id_backends');
+            var rows = document.getElementById('backends-rows');
+            var editor = document.getElementById('backends-editor');
+            var textBox = document.getElementById('backends-text');
+            var method = document.getElementById('id_lb_method');
+            if (!text || !rows) { return; }
+
+            function parse(line) {
+                var parts = line.trim().split(/\s+/), s = {url: parts[0] || '', weight: '', max_fails: '', fail_timeout: '', role: 'active'};
+                parts.slice(1).forEach(function (p) {
+                    var kv = p.split('=');
+                    if (kv.length === 2 && kv[0] in s) { s[kv[0]] = kv[1].replace(/s$/, ''); }
+                    else if (p === 'backup' || p === 'down') { s.role = p; }
+                    else { s.url += ' ' + p; }  // unknown text stays visible and is reported by the server
+                });
+                return s;
+            }
+            function serialize() {
+                var lines = [];
+                rows.querySelectorAll('tr').forEach(function (tr) {
+                    var v = function (n) { return tr.querySelector('[data-k="' + n + '"]').value.trim(); };
+                    if (!v('url')) { return; }
+                    var line = [v('url')];
+                    if (v('weight') && v('weight') !== '1') { line.push('weight=' + v('weight')); }
+                    if (v('max_fails') && v('max_fails') !== '1') { line.push('max_fails=' + v('max_fails')); }
+                    if (v('fail_timeout') && v('fail_timeout') !== '10') { line.push('fail_timeout=' + v('fail_timeout') + 's'); }
+                    if (v('role') !== 'active') { line.push(v('role')); }
+                    lines.push(line.join(' '));
+                });
+                text.value = lines.join('\n');
+            }
+            function input(k, value, attrs) {
+                return '<input class="form-control form-control-sm" data-k="' + k + '" ' + (attrs || '') + '>';
+            }
+            function addRow(s) {
+                var tr = document.createElement('tr');
+                tr.innerHTML =
+                    '<td>' + input('url', '', 'placeholder="http://10.0.0.1:8080" spellcheck="false" style="font-family: monospace;"') + '</td>' +
+                    '<td>' + input('weight', '', 'type="number" min="1" max="100" placeholder="1"') + '</td>' +
+                    '<td>' + input('max_fails', '', 'type="number" min="0" max="100" placeholder="1"') + '</td>' +
+                    '<td>' + input('fail_timeout', '', 'type="number" min="1" max="3600" placeholder="10"') + '</td>' +
+                    '<td><select class="form-control form-control-sm" data-k="role">' +
+                    '<option value="active">Active</option><option value="backup">Backup</option><option value="down">Down</option></select></td>' +
+                    '<td class="text-center"><button type="button" class="btn btn-sm btn-link text-danger p-0" title="Remove">&times;</button></td>';
+                ['url', 'weight', 'max_fails', 'fail_timeout', 'role'].forEach(function (k) {
+                    tr.querySelector('[data-k="' + k + '"]').value = s[k];
+                });
+                tr.querySelector('button').addEventListener('click', function () {
+                    tr.remove();
+                    if (!rows.children.length) { addRow(parse('')); }
+                    serialize();
+                });
+                tr.addEventListener('input', serialize);
+                tr.addEventListener('change', serialize);
+                rows.appendChild(tr);
+            }
+            function load() {
+                rows.innerHTML = '';
+                var lines = text.value.split('\n').filter(function (l) { return l.trim(); });
+                (lines.length ? lines : ['']).forEach(function (l) { addRow(parse(l)); });
+            }
+            function syncBackup() {
+                // nginx accepts backup servers only with round robin and least connections.
+                var ok = method && (method.value === 'round_robin' || method.value === 'least_conn');
+                rows.querySelectorAll('option[value="backup"]').forEach(function (o) { o.disabled = !ok; });
+            }
+            document.getElementById('backend-add').addEventListener('click', function () { addRow(parse('')); syncBackup(); });
+            document.getElementById('backends-as-text').addEventListener('click', function (e) {
+                e.preventDefault();
+                var showText = textBox.style.display === 'none';
+                if (!showText) { load(); syncBackup(); }
+                textBox.style.display = showText ? '' : 'none';
+                editor.style.display = showText ? 'none' : '';
+                this.textContent = showText ? 'Edit as table' : 'Edit as text';
+            });
+            if (method) { method.addEventListener('change', syncBackup); }
+            load();
+            syncBackup();
         })();
     </script>
 {% endblock %}

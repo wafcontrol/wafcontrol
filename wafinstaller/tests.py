@@ -488,3 +488,71 @@ class LetsEncryptTests(_TempNginxMixin, TestCase):
             message = self.service().apply(self.site)
         self.assertIn("certificate issued", message)
         self.assertEqual(reload.call_count, 2)  # bootstrap config, then the HTTPS config again
+
+
+class BackendGroupTests(TestCase):
+
+    def site(self, **kw):
+        values = dict(name="shop", domains="shop.example.com", site_type=Site.TYPE_PROXY,
+                      backends="http://10.0.0.1:8080")
+        values.update(kw)
+        return Site.objects.create(**values)
+
+    def test_server_options_are_normalized(self):
+        lines = validators.validate_backends(
+            "10.0.0.1:8080 weight=3 max_fails=2 fail_timeout=30s\n"
+            "http://10.0.0.2:8080 weight=1 fail_timeout=10\n"
+            "http://10.0.0.3:8080 backup", validators.LB_LEAST_CONN)
+        self.assertEqual(lines, ["http://10.0.0.1:8080 weight=3 max_fails=2 fail_timeout=30s",
+                                 "http://10.0.0.2:8080", "http://10.0.0.3:8080 backup"])
+
+    def test_bad_options_and_groups_are_rejected(self):
+        cases = {
+            "http://10.0.0.1:8080 weight=0": "weight must be",
+            "http://10.0.0.1:8080 weight=3;": "weight must be",
+            "http://10.0.0.1:8080 resolve": "unknown option",
+            "http://10.0.0.1:8080 down": "At least one server must be active",
+            "http://10.0.0.1:8080\nhttp://10.0.0.1:8080 weight=2": "listed twice",
+        }
+        for text, message in cases.items():
+            with self.assertRaises(ValidationError, msg=text) as ctx:
+                validators.validate_backends(text)
+            self.assertIn(message, " ".join(ctx.exception.messages))
+        with self.assertRaises(ValidationError) as ctx:
+            validators.validate_backends("http://10.0.0.1:80\nhttp://10.0.0.2:80 backup", validators.LB_IP_HASH)
+        self.assertIn("Backup servers only work", ctx.exception.messages[0])
+
+    def test_upstream_has_method_and_server_options(self):
+        site = self.site(lb_method="least_conn", backends="http://10.0.0.1:8080 weight=3 max_fails=2 fail_timeout=30s\n"
+                                                          "http://10.0.0.2:8080 backup")
+        out = NginxSiteRenderer().render(site, [])
+        self.assertIn("upstream wafc_site_shop {\n    least_conn;\n"
+                      "    server 10.0.0.1:8080 weight=3 max_fails=2 fail_timeout=30s;\n"
+                      "    server 10.0.0.2:8080 backup;\n    keepalive 16;\n}", out)
+        self.assertIn("hash $request_uri consistent;",
+                      NginxSiteRenderer().render(self.site(name="b", lb_method="hash_uri"), []))
+        self.assertNotIn("least_conn", NginxSiteRenderer().render(self.site(name="c"), []))
+
+    def test_extra_ports_are_listened_on(self):
+        site = self.site(extra_http_ports="8080, 8000", tls_mode=Site.TLS_FILES, certificate_path="/c.pem",
+                         certificate_key_path="/k.pem", extra_https_ports="8443", force_https=True)
+        out = NginxSiteRenderer().render(site, [])
+        redirect, main = out.split("listen 443 ssl;")
+        for port in ("80", "8080", "8000"):
+            self.assertIn(f"listen {port};", redirect)
+        self.assertIn("listen 8443 ssl;", main)
+
+    def test_form_rejects_port_conflicts(self):
+        form = SiteForm(dict(SITE_FORM, extra_http_ports="8080, 443", tls_mode="files",
+                             certificate_path=__file__, certificate_key_path=__file__))
+        self.assertFalse(form.is_valid())
+        self.assertIn("used for both HTTP and HTTPS", form.errors["https_port"][0])
+        form = SiteForm(dict(SITE_FORM, extra_http_ports="80"))
+        self.assertFalse(form.is_valid())
+        self.assertIn("already the main HTTP port", form.errors["extra_http_ports"][0])
+        form = SiteForm(dict(SITE_FORM, extra_http_ports="8080 x"))
+        self.assertFalse(form.is_valid())
+        form = SiteForm(dict(SITE_FORM, lb_method="ip_hash", extra_http_ports="8080,8000",
+                             backends="http://10.0.0.1:80 weight=2\nhttp://10.0.0.2:80"))
+        self.assertTrue(form.is_valid(), form.errors)
+        self.assertEqual(form.cleaned_data["extra_http_ports"], "8080, 8000")

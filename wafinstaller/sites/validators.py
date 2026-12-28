@@ -7,6 +7,7 @@ variable (`$`) or a quoted string is rejected before anything is rendered.
 import ipaddress
 import os
 import re
+from dataclasses import dataclass
 from typing import List, Tuple
 from urllib.parse import urlsplit
 
@@ -110,28 +111,138 @@ def validate_backend(value: str) -> Tuple[str, str, int]:
     return parts.scheme, host, port
 
 
-def validate_backends(text: str) -> List[str]:
-    values = split_lines(text)
+LB_ROUND_ROBIN = "round_robin"
+LB_LEAST_CONN = "least_conn"
+LB_IP_HASH = "ip_hash"
+LB_HASH_URI = "hash_uri"
+LB_RANDOM = "random"
+# nginx refuses `backup` with these methods.
+LB_WITHOUT_BACKUP = (LB_IP_HASH, LB_HASH_URI, LB_RANDOM)
+
+ROLE_ACTIVE, ROLE_BACKUP, ROLE_DOWN = "active", "backup", "down"
+MAX_WEIGHT = 100
+MAX_FAILS = 100
+MAX_FAIL_TIMEOUT = 3600
+MAX_EXTRA_PORTS = 8
+
+
+@dataclass
+class Backend:
+    """One server of a site's backend group, as one line of `Site.backends`:
+    `http://10.0.0.1:8080 weight=3 max_fails=2 fail_timeout=10s backup`."""
+    url: str
+    weight: int = 1
+    max_fails: int = 1
+    fail_timeout: int = 10
+    role: str = ROLE_ACTIVE
+
+    @property
+    def netloc(self) -> str:
+        return urlsplit(self.url).netloc
+
+    @property
+    def scheme(self) -> str:
+        return urlsplit(self.url).scheme
+
+    def line(self) -> str:
+        """Canonical text form; defaults are left out."""
+        parts = [self.url]
+        if self.weight != 1:
+            parts.append(f"weight={self.weight}")
+        if self.max_fails != 1:
+            parts.append(f"max_fails={self.max_fails}")
+        if self.fail_timeout != 10:
+            parts.append(f"fail_timeout={self.fail_timeout}s")
+        if self.role != ROLE_ACTIVE:
+            parts.append(self.role)
+        return " ".join(parts)
+
+    def nginx_server(self) -> str:
+        """The `server` line of the upstream block (nginx takes host:port, not a URL)."""
+        return f"server {self.netloc}{self.line()[len(self.url):]};"
+
+
+def _int_option(raw: str, name: str, low: int, high: int, value: str, suffix: str = "") -> int:
+    number = raw[:-len(suffix)] if suffix and raw.endswith(suffix) else raw
+    if not number.isdigit() or not low <= int(number) <= high:
+        raise ValidationError(f"'{value}': {name} must be a number from {low} to {high}.")
+    return int(number)
+
+
+def parse_backend(value: str) -> Backend:
+    """One line: an address, then optional weight=, max_fails=, fail_timeout= and backup or down."""
+    tokens = (value or "").split()
+    if not tokens:
+        raise ValidationError("Empty backend line.")
+    scheme, host, port = validate_backend(tokens[0])
+    backend = Backend(url=f"{scheme}://{host}:{port}")
+    for token in tokens[1:]:
+        key, _, raw = token.partition("=")
+        if key == "weight" and raw:
+            backend.weight = _int_option(raw, "weight", 1, MAX_WEIGHT, value)
+        elif key == "max_fails" and raw:
+            backend.max_fails = _int_option(raw, "max_fails", 0, MAX_FAILS, value)
+        elif key == "fail_timeout" and raw:
+            backend.fail_timeout = _int_option(raw, "fail_timeout", 1, MAX_FAIL_TIMEOUT, value, suffix="s")
+        elif token in (ROLE_BACKUP, ROLE_DOWN) and not raw:
+            backend.role = token
+        else:
+            raise ValidationError(f"'{value}': unknown option '{token}'. "
+                                  f"Use weight=, max_fails=, fail_timeout=, backup or down.")
+    return backend
+
+
+def parse_backends(text: str) -> List[Backend]:
+    """Parse without the group checks (for rendering already validated values)."""
+    return [parse_backend(line) for line in (text or "").splitlines() if line.strip()]
+
+
+def validate_backends(text: str, lb_method: str = LB_ROUND_ROBIN) -> List[str]:
+    """Validate the backend group; returns the canonical lines."""
+    values = [line.strip() for line in (text or "").splitlines() if line.strip()]
     if not values:
         raise ValidationError("Enter at least one backend, e.g. http://127.0.0.1:8080.")
     if len(values) > MAX_BACKENDS:
         raise ValidationError(f"At most {MAX_BACKENDS} backends per site.")
-    errors, backends, schemes = [], [], set()
+    errors, backends, seen = [], [], set()
     for value in values:
         try:
-            scheme, host, port = validate_backend(value)
+            backend = parse_backend(value)
         except ValidationError as e:
             errors.extend(e.messages)
             continue
-        schemes.add(scheme)
-        url = f"{scheme}://{host}:{port}"
-        if url not in backends:
-            backends.append(url)
-    if len(schemes) > 1:
-        errors.append("All backends must use the same scheme (all http:// or all https://).")
+        if backend.url in seen:
+            errors.append(f"{backend.url} is listed twice.")
+            continue
+        seen.add(backend.url)
+        backends.append(backend)
     if errors:
         raise ValidationError(errors)
-    return backends
+    if len({b.scheme for b in backends}) > 1:
+        errors.append("All backends must use the same scheme (all http:// or all https://).")
+    if lb_method in LB_WITHOUT_BACKUP and any(b.role == ROLE_BACKUP for b in backends):
+        errors.append("Backup servers only work with Round robin or Least connections.")
+    if not any(b.role == ROLE_ACTIVE for b in backends):
+        errors.append("At least one server must be active (not backup or down).")
+    if errors:
+        raise ValidationError(errors)
+    return [b.line() for b in backends]
+
+
+def validate_ports(text: str, label: str) -> List[int]:
+    """Comma- or space-separated list of ports, without duplicates."""
+    ports = []
+    for raw in re.split(r"[\s,]+", (text or "").strip()):
+        if not raw:
+            continue
+        if not raw.isdigit():
+            raise ValidationError(f"{label}: '{raw}' is not a port number.")
+        port = validate_port(int(raw), label)
+        if port not in ports:
+            ports.append(port)
+    if len(ports) > MAX_EXTRA_PORTS:
+        raise ValidationError(f"{label}: at most {MAX_EXTRA_PORTS} ports.")
+    return ports
 
 
 def validate_safe_path(value: str, label: str) -> str:

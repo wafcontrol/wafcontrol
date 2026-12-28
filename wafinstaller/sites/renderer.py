@@ -57,7 +57,7 @@ class NginxSiteRenderer(SiteRenderer):
 
         if tls and site.force_https:
             redirect = f"return 301 https://$host{self._https_port(site)}$request_uri;"
-            lines = [f"listen {site.http_port};", f"server_name {' '.join(site.domain_list)};", ""]
+            lines = [*self._listens(site.http_ports), f"server_name {' '.join(site.domain_list)};", ""]
             if acme:
                 # A server-level `return` runs before locations: keep it in `location /` so the
                 # challenge can still be answered on the HTTP port.
@@ -65,13 +65,13 @@ class NginxSiteRenderer(SiteRenderer):
             else:
                 lines += [*self._waf(site), redirect]
             out += [""] + self._block("server", lines)
-            listens = [f"listen {site.https_port} ssl;"]
+            listens = self._listens(site.https_ports, ssl=True)
             serves_acme = False
         elif tls:
-            listens = [f"listen {site.http_port};", f"listen {site.https_port} ssl;"]
+            listens = self._listens(site.http_ports) + self._listens(site.https_ports, ssl=True)
             serves_acme = acme
         else:
-            listens = [f"listen {site.http_port};"]
+            listens = self._listens(site.http_ports)
             serves_acme = acme
 
         body = listens + [f"server_name {' '.join(site.domain_list)};"]
@@ -125,12 +125,24 @@ class NginxSiteRenderer(SiteRenderer):
         return "" if site.https_port == 443 else f":{site.https_port}"
 
     @staticmethod
-    def _upstream(site, ident: str) -> List[str]:
-        servers = []
-        for url in site.backend_list:
-            parts = urlsplit(url)
-            servers.append(f"server {parts.netloc};")
-        return NginxSiteRenderer._block(f"upstream wafc_site_{ident}", servers + ["keepalive 16;"])
+    def _listens(ports, ssl: bool = False) -> List[str]:
+        return [f"listen {port}{' ssl' if ssl else ''};" for port in ports]
+
+    # The balancing directive must come before `keepalive` in the upstream block.
+    LB_DIRECTIVES = {
+        validators.LB_ROUND_ROBIN: None,
+        validators.LB_LEAST_CONN: "least_conn;",
+        validators.LB_IP_HASH: "ip_hash;",
+        validators.LB_HASH_URI: "hash $request_uri consistent;",
+        validators.LB_RANDOM: "random two least_conn;",
+    }
+
+    @classmethod
+    def _upstream(cls, site, ident: str) -> List[str]:
+        method = cls.LB_DIRECTIVES.get(site.lb_method)
+        lines = [method] if method else []
+        lines += [b.nginx_server() for b in validators.parse_backends(site.backends)]
+        return cls._block(f"upstream wafc_site_{ident}", lines + ["keepalive 16;"])
 
     @staticmethod
     def _connection_map(ident: str) -> List[str]:
@@ -225,7 +237,9 @@ class NginxSiteRenderer(SiteRenderer):
             validators.validate_site_name(site.name)
             validators.validate_domains(site.domains)
             if site.site_type == site.TYPE_PROXY:
-                validators.validate_backends(site.backends)
+                validators.validate_backends(site.backends, site.lb_method)
+                if site.lb_method not in NginxSiteRenderer.LB_DIRECTIVES:
+                    raise validators.ValidationError("Unknown load balancing method.")
             elif site.site_type == site.TYPE_STATIC:
                 validators.validate_static_root(site.static_root)
             elif site.site_type == site.TYPE_REDIRECT:
@@ -235,6 +249,8 @@ class NginxSiteRenderer(SiteRenderer):
                 validators.validate_safe_path(site.certificate_key_path, "Certificate key")
             validators.validate_port(site.http_port, "HTTP port")
             validators.validate_port(site.https_port, "HTTPS port")
+            validators.validate_ports(site.extra_http_ports, "Extra HTTP ports")
+            validators.validate_ports(site.extra_https_ports, "Extra HTTPS ports")
             validators.validate_snippet(site.custom_snippet)
         except validators.ValidationError as e:
             raise SiteRenderError(f"Site '{site.name}' has an invalid value: {' '.join(e.messages)}") from e

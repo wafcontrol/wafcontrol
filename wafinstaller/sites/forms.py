@@ -15,18 +15,19 @@ class SiteForm(forms.ModelForm):
         model = Site
         fields = [
             "name", "domains", "site_type", "enabled",
-            "backends", "preserve_host", "websocket", "proxy_timeout",
+            "backends", "lb_method", "preserve_host", "websocket", "proxy_timeout",
             "static_root", "redirect_to", "redirect_keep_path",
-            "http_port", "tls_mode", "https_port", "certificate_path", "certificate_key_path", "force_https",
+            "http_port", "extra_http_ports", "tls_mode", "https_port", "extra_https_ports", "certificate_path", "certificate_key_path", "force_https",
             "waf_mode", "ip_lists", "max_body_mb", "custom_snippet",
         ]
         labels = {
             "site_type": "Site type", "enabled": "Enabled",
-            "backends": "Backend servers", "preserve_host": "Send the visitor's Host header to the backend",
+            "backends": "Backend servers", "lb_method": "Load balancing", "preserve_host": "Send the visitor's Host header to the backend",
             "websocket": "Allow WebSocket connections", "proxy_timeout": "Backend timeout (seconds)",
             "static_root": "Folder to serve", "redirect_to": "Redirect to",
             "redirect_keep_path": "Keep the path and query (/page?x=1)",
             "http_port": "HTTP port", "tls_mode": "HTTPS", "https_port": "HTTPS port",
+            "extra_http_ports": "More HTTP ports", "extra_https_ports": "More HTTPS ports",
             "certificate_path": "Certificate file (full chain)", "certificate_key_path": "Private key file",
             "force_https": "Redirect HTTP to HTTPS",
             "waf_mode": "WAF mode", "ip_lists": "IP and Geo lists", "max_body_mb": "Max upload size (MB)",
@@ -35,7 +36,12 @@ class SiteForm(forms.ModelForm):
         help_texts = {
             "name": "Used in the config file name (wafc-site-&lt;name&gt;.conf). Lowercase letters, digits and '-'.",
             "domains": "One per line. The first is the primary domain. <code>*.example.com</code> matches subdomains.",
-            "backends": "One per line, e.g. <code>http://127.0.0.1:8080</code>. Several backends share the load.",
+            "backends": "The group of servers that answer for this site. Weight sends a server more requests; "
+                        "after <em>max fails</em> errors within the <em>fail timeout</em> a server is skipped for that "
+                        "long. A <em>backup</em> server only gets requests when every active server is down.",
+            "lb_method": "How requests are spread over the active servers.",
+            "extra_http_ports": "Optional, e.g. <code>8080, 8000</code>.",
+            "extra_https_ports": "Optional, e.g. <code>8443</code>.",
             "certificate_path": "Leave both empty to use certbot's files for the primary domain "
                                 "(<code>/etc/letsencrypt/live/&lt;domain&gt;/</code>).",
             "ip_lists": "Deny lists block their IPs; with an allow list, only its IPs can reach the site.",
@@ -45,7 +51,10 @@ class SiteForm(forms.ModelForm):
         }
         widgets = {
             "domains": forms.Textarea(attrs={"rows": 3, "spellcheck": "false", "placeholder": "example.com\nwww.example.com"}),
-            "backends": forms.Textarea(attrs={"rows": 3, "spellcheck": "false", "placeholder": "http://127.0.0.1:8080"}),
+            "backends": forms.Textarea(attrs={"rows": 3, "spellcheck": "false", "placeholder": "http://127.0.0.1:8080",
+                                              "style": "font-family: monospace;"}),
+            "extra_http_ports": forms.TextInput(attrs={"placeholder": "8080, 8000"}),
+            "extra_https_ports": forms.TextInput(attrs={"placeholder": "8443"}),
             "custom_snippet": forms.Textarea(attrs={
                 "rows": 6, "spellcheck": "false", "style": "font-family: monospace;",
                 "placeholder": "add_header X-Frame-Options SAMEORIGIN always;\nmodsecurity_rules 'SecRuleRemoveById 942100';",
@@ -63,6 +72,7 @@ class SiteForm(forms.ModelForm):
         self.acme = acme or LetsEncryptClient()
         self.fields["acme_email"].initial = (
             AppSetting.objects.filter(key=EMAIL_SETTING).values_list("value", flat=True).first() or "")
+        self.fields["lb_method"].required = False  # empty = round robin
         self.fields["ip_lists"].queryset = IpList.objects.order_by("kind", "name")
         self.fields["ip_lists"].label_from_instance = self._list_label
         for name, field in self.fields.items():
@@ -101,6 +111,17 @@ class SiteForm(forms.ModelForm):
     def clean_https_port(self):
         return self._run(validators.validate_port, self.cleaned_data.get("https_port"), "HTTPS port")
 
+    def clean_lb_method(self):
+        return self.cleaned_data.get("lb_method") or validators.LB_ROUND_ROBIN
+
+    def clean_extra_http_ports(self):
+        return ", ".join(map(str, self._run(validators.validate_ports, self.cleaned_data.get("extra_http_ports"),
+                                            "More HTTP ports")))
+
+    def clean_extra_https_ports(self):
+        return ", ".join(map(str, self._run(validators.validate_ports, self.cleaned_data.get("extra_https_ports"),
+                                            "More HTTPS ports")))
+
     def clean_proxy_timeout(self):
         value = self.cleaned_data.get("proxy_timeout")
         if value is not None and not 1 <= value <= 3600:
@@ -119,7 +140,8 @@ class SiteForm(forms.ModelForm):
         data = super().clean()
         site_type = data.get("site_type")
         if site_type == Site.TYPE_PROXY:
-            self._field("backends", lambda v: "\n".join(validators.validate_backends(v)))
+            method = data.get("lb_method") or validators.LB_ROUND_ROBIN
+            self._field("backends", lambda v: "\n".join(validators.validate_backends(v, method)))
         elif site_type == Site.TYPE_STATIC:
             self._field("static_root", validators.validate_static_root, required="Enter the folder to serve.")
         elif site_type == Site.TYPE_REDIRECT:
@@ -130,8 +152,7 @@ class SiteForm(forms.ModelForm):
             self._clean_certificates(data)
         elif tls_mode == Site.TLS_LETSENCRYPT:
             self._clean_letsencrypt(data)
-        if tls_mode != Site.TLS_NONE and data.get("http_port") and data.get("http_port") == data.get("https_port"):
-            self.add_error("https_port", "The HTTPS port must differ from the HTTP port.")
+        self._clean_port_conflicts(data, tls=tls_mode != Site.TLS_NONE)
 
         self._clean_domain_conflicts(data.get("domains") or "")
         self._clean_lists(data.get("ip_lists") or [])
@@ -156,6 +177,27 @@ class SiteForm(forms.ModelForm):
                 self.add_error(field, f"{label} file not found: {path}. Create it first "
                                       f"(e.g. certbot certonly --webroot) or enter another path.")
             data[field] = path
+
+    def _clean_port_conflicts(self, data, tls: bool):
+        """A port can be HTTP or HTTPS, not both: nginx would refuse the config."""
+        if self.errors.get("http_port") or self.errors.get("extra_http_ports"):
+            return
+        http = [data.get("http_port")] + self._ports(data.get("extra_http_ports"))
+        if data.get("http_port") in http[1:]:
+            self.add_error("extra_http_ports", f"Port {data['http_port']} is already the main HTTP port.")
+            return
+        if tls and data.get("https_port") in self._ports(data.get("extra_https_ports")):
+            self.add_error("extra_https_ports", f"Port {data['https_port']} is already the main HTTPS port.")
+            return
+        if tls and not (self.errors.get("https_port") or self.errors.get("extra_https_ports")):
+            https = [data.get("https_port")] + self._ports(data.get("extra_https_ports"))
+            both = sorted(set(http) & set(https))
+            if both:
+                self.add_error("https_port", f"Port {', '.join(map(str, both))} is used for both HTTP and HTTPS.")
+
+    @staticmethod
+    def _ports(text):
+        return [int(p) for p in (text or "").replace(",", " ").split() if p.isdigit()]
 
     def _clean_letsencrypt(self, data):
         if not self.acme.is_available():

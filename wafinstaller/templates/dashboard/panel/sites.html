@@ -61,6 +61,7 @@ python manage.py migrate</pre>
                                             <td>
                                                 {% if s.site_type == 'proxy' %}
                                                     {% for b in s.backend_list %}<div class="text-nowrap"><code>{{ b }}</code></div>{% endfor %}
+                                                    {% if s.backend_list|length > 1 %}<small class="text-muted">{{ s.get_lb_method_display }}</small>{% endif %}
                                                 {% elif s.site_type == 'static' %}
                                                     <span class="text-muted">files</span> <code>{{ s.static_root }}</code>
                                                 {% else %}

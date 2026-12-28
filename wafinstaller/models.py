@@ -201,7 +201,17 @@ class Site(models.Model):
     domains = models.TextField(help_text="One host name per line; the first is the primary domain.")
     site_type = models.CharField(max_length=8, choices=TYPE_CHOICES, default=TYPE_PROXY)
 
-    backends = models.TextField(blank=True, help_text="One backend URL per line, e.g. http://127.0.0.1:8080.")
+    LB_CHOICES = [
+        ("round_robin", "Round robin (in turn, by weight)"),
+        ("least_conn", "Least connections"),
+        ("ip_hash", "IP hash (same visitor, same server)"),
+        ("hash_uri", "URL hash (same URL, same server; good for caches)"),
+        ("random", "Random (two choices, least connections)"),
+    ]
+
+    backends = models.TextField(blank=True, help_text="One backend per line: URL, then optional weight=, "
+                                                      "max_fails=, fail_timeout=, backup or down.")
+    lb_method = models.CharField(max_length=12, choices=LB_CHOICES, default="round_robin")
     preserve_host = models.BooleanField(default=True)
     websocket = models.BooleanField(default=False)
     proxy_timeout = models.PositiveIntegerField(default=60)
@@ -210,8 +220,10 @@ class Site(models.Model):
     redirect_keep_path = models.BooleanField(default=True)
 
     http_port = models.PositiveIntegerField(default=80)
+    extra_http_ports = models.CharField(max_length=64, blank=True, default="")
     tls_mode = models.CharField(max_length=12, choices=TLS_CHOICES, default=TLS_NONE)
     https_port = models.PositiveIntegerField(default=443)
+    extra_https_ports = models.CharField(max_length=64, blank=True, default="")
     certificate_path = models.CharField(max_length=255, blank=True)
     certificate_key_path = models.CharField(max_length=255, blank=True)
     force_https = models.BooleanField(default=True)
@@ -243,7 +255,16 @@ class Site(models.Model):
 
     @property
     def backend_list(self):
-        return [b for b in self.backends.split() if b]
+        """Backend URLs, without their options."""
+        return [line.split()[0] for line in self.backends.splitlines() if line.strip()]
+
+    @property
+    def http_ports(self):
+        return [self.http_port] + [int(p) for p in self.extra_http_ports.replace(",", " ").split() if p.isdigit()]
+
+    @property
+    def https_ports(self):
+        return [self.https_port] + [int(p) for p in self.extra_https_ports.replace(",", " ").split() if p.isdigit()]
 
     @property
     def has_tls(self):

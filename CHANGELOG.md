@@ -15,6 +15,12 @@
   confirmation, and hand-written files are never overwritten. Hand-written configs keep working and stay editable
   in Nginx Config; generated files are shown there as read-only. An IP list used by a site cannot be deleted.
   Update: run `python manage.py makemigrations wafinstaller && python manage.py migrate`.
+- **Backend server groups for managed sites**: the site editor lists the backend servers in a table (add, remove,
+  weight, max fails, fail timeout, and a role: active, backup or down) with "Edit as text" for pasting many at
+  once, and a load balancing method: round robin, least connections, IP hash, URL hash or random. A site can also
+  listen on more HTTP and HTTPS ports than the main ones (e.g. 8080, 8443). Backup servers are refused with IP
+  hash, URL hash and random (nginx does not support them there), at least one server must stay active, and a port
+  cannot be used for both HTTP and HTTPS. Update: run `makemigrations` and `migrate` (three new fields).
 - **Let's Encrypt for managed sites**: choose "HTTPS with Let's Encrypt (automatic)" and Apply requests the
   certificate. WafControl first writes an HTTP-only config that serves `/.well-known/acme-challenge/` from
   `/var/lib/wafcontrol/acme` (WAF off and IP/Geo lists bypassed for that path only), runs `certbot certonly
