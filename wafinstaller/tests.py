@@ -183,7 +183,7 @@ from wafinstaller.sites.service import SiteConfigError, SiteConfigService, SiteD
 
 SITE_FORM = dict(name="shop", domains="shop.example.com", site_type="proxy", enabled="on",
                  backends="http://127.0.0.1:8080", preserve_host="on", proxy_timeout=60,
-                 http_port=80, https_port=443, tls_mode="none", waf_mode="on", max_body_mb=10)
+                 listen_ports="80", tls_mode="none", waf_mode="on", max_body_mb=10)
 
 
 class SiteValidatorTests(TestCase):
@@ -470,11 +470,11 @@ class LetsEncryptTests(_TempNginxMixin, TestCase):
         self.assertEqual(open(self.path()).read(), before)
 
     def test_form_rules_for_lets_encrypt(self):
-        data = dict(SITE_FORM, name="le", domains="*.example.com", tls_mode="letsencrypt", http_port=8080)
+        data = dict(SITE_FORM, name="le", domains="*.example.com", tls_mode="letsencrypt", listen_ports="8080\n443 ssl")
         form = SiteForm(data, acme=self.acme)
         self.assertFalse(form.is_valid())
         self.assertIn("wildcards need DNS validation", form.errors["domains"][0])
-        self.assertIn("keep the HTTP port at 80", form.errors["http_port"][0])
+        self.assertIn("keep port 80 without SSL", form.errors["listen_ports"][0])
         missing = FakeAcme(self.conf_dir)
         missing.is_available = lambda: False
         form = SiteForm(dict(SITE_FORM, name="le", domains="le.example.com", tls_mode="letsencrypt"), acme=missing)
@@ -542,20 +542,41 @@ class BackendGroupTests(TestCase):
             self.assertIn(f"listen {port};", redirect)
         self.assertIn("listen 8443 ssl;", main)
 
-    def test_form_rejects_port_conflicts(self):
-        form = SiteForm(dict(SITE_FORM, extra_http_ports="8080, 443", tls_mode="files",
-                             certificate_path=__file__, certificate_key_path=__file__))
-        self.assertFalse(form.is_valid())
-        self.assertIn("used for both HTTP and HTTPS", form.errors["https_port"][0])
-        form = SiteForm(dict(SITE_FORM, extra_http_ports="80"))
-        self.assertFalse(form.is_valid())
-        self.assertIn("already the main HTTP port", form.errors["extra_http_ports"][0])
-        form = SiteForm(dict(SITE_FORM, extra_http_ports="8080 x"))
-        self.assertFalse(form.is_valid())
-        form = SiteForm(dict(SITE_FORM, lb_method="ip_hash", extra_http_ports="8080,8000",
+    def files_form(self, ports, **kw):
+        return SiteForm(dict(SITE_FORM, listen_ports=ports, tls_mode=kw.pop("tls_mode", "files"),
+                             certificate_path=__file__, certificate_key_path=__file__, **kw))
+
+    def test_ports_with_ssl_flag(self):
+        form = self.files_form("80\n8080\n443 ssl\n8443 SSL", force_https="on")
+        self.assertTrue(form.is_valid(), form.errors)
+        site = form.save(commit=False)
+        self.assertEqual((site.http_ports, site.https_ports), ([80, 8080], [443, 8443]))
+        self.assertEqual(site.listen_ports_text, "80\n8080\n443 ssl\n8443 ssl")
+        self.assertEqual(SiteForm(instance=site).fields["listen_ports"].initial, site.listen_ports_text)
+
+    def test_ssl_only_site(self):
+        form = self.files_form("443 ssl", force_https="on")
+        self.assertTrue(form.is_valid(), form.errors)
+        site = form.save(commit=False)
+        self.assertEqual((site.http_port, site.http_ports, site.https_ports), (0, [], [443]))
+        out = NginxSiteRenderer().render(site, [])
+        self.assertEqual(out.count("server {"), 1)
+        self.assertIn("listen 443 ssl;", out)
+        self.assertNotIn("listen 80", out)
+
+    def test_port_errors(self):
+        form = SiteForm(dict(SITE_FORM, listen_ports="80\n443 ssl"))
+        self.assertIn("443 uses SSL: choose a certificate", form.errors["listen_ports"][0])
+        self.assertIn("Tick SSL on at least one port", self.files_form("80").errors["listen_ports"][0])
+        self.assertIn("listed twice", self.files_form("80\n80 ssl").errors["listen_ports"][0])
+        for bad in ["", "80 tls", "x", "70000", "80;listen 1", "80 ssl extra"]:
+            self.assertIn("listen_ports", SiteForm(dict(SITE_FORM, listen_ports=bad)).errors, bad)
+
+    def test_lb_with_several_http_ports(self):
+        form = SiteForm(dict(SITE_FORM, lb_method="ip_hash", listen_ports="80, 8080\n8000",
                              backends="http://10.0.0.1:80 weight=2\nhttp://10.0.0.2:80"))
         self.assertTrue(form.is_valid(), form.errors)
-        self.assertEqual(form.cleaned_data["extra_http_ports"], "8080, 8000")
+        self.assertEqual(form.save(commit=False).http_ports, [80, 8080, 8000])
 
 
 # ---------------------------------------------------------------- IP lists, feeds, GeoIP

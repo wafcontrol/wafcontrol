@@ -55,7 +55,7 @@ class NginxSiteRenderer(SiteRenderer):
             if site.websocket:
                 out += [""] + self._connection_map(ident)
 
-        if tls and site.force_https:
+        if tls and site.force_https and site.http_ports:
             redirect = f"return 301 https://$host{self._https_port(site)}$request_uri;"
             lines = [*self._listens(site.http_ports), f"server_name {' '.join(site.domain_list)};", ""]
             if acme:
@@ -260,10 +260,15 @@ class NginxSiteRenderer(SiteRenderer):
             if site.tls_mode == site.TLS_FILES:
                 validators.validate_safe_path(site.certificate_path, "Certificate")
                 validators.validate_safe_path(site.certificate_key_path, "Certificate key")
-            validators.validate_port(site.http_port, "HTTP port")
+            if site.http_port:  # 0: SSL ports only
+                validators.validate_port(site.http_port, "HTTP port")
             validators.validate_port(site.https_port, "HTTPS port")
             validators.validate_ports(site.extra_http_ports, "Extra HTTP ports")
             validators.validate_ports(site.extra_https_ports, "Extra HTTPS ports")
+            if not site.http_ports and not (site.has_tls and site.https_ports):
+                raise validators.ValidationError("The site has no port to listen on.")
+            if set(site.http_ports) & set(site.https_ports if site.has_tls else []):
+                raise validators.ValidationError("A port cannot be both HTTP and SSL.")
             validators.validate_snippet(site.custom_snippet)
             validators.validate_client_ip(site.client_ip_header, site.trusted_proxies)
         except validators.ValidationError as e:

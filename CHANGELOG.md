@@ -53,6 +53,12 @@
   `set_real_ip_from`, `real_ip_header` and `real_ip_recursive on`, so IP lists, Geo lists, ModSecurity and the
   attack log use the visitor's IP. A header without trusted proxies, or trusting every address, is refused:
   otherwise anyone could fake their IP and get around the lists.
+- **Ports with an SSL choice per port**: section 3 of the site editor ("Ports and HTTPS") lists the site's ports
+  in a table where each port is ticked SSL or not, replacing the separate HTTP/HTTPS port fields. A site can now
+  listen on SSL ports only (e.g. just 443). The first SSL port is where HTTP redirects to. Choosing a certificate
+  adds 443 SSL if no port has SSL yet; SSL ports without a certificate, a certificate without an SSL port,
+  duplicate ports, and Let's Encrypt without port 80 (non-SSL) are refused. Stored in the existing fields: no
+  migration needed for this change.
 - Update for both: run `python manage.py makemigrations wafinstaller && python manage.py migrate` (new fields on
   IP lists and sites). To upload a GeoIP database through the panel, allow larger requests in the panel's nginx
   server block: `client_max_body_size 32m;` (new installs get it from the installer).

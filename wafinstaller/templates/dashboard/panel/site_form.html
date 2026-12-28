@@ -80,16 +80,21 @@
                         </div>
 
                         <div class="iq-card">
-                            <div class="iq-card-header"><div class="iq-header-title"><h4 class="card-title">3. HTTPS</h4></div></div>
+                            <div class="iq-card-header"><div class="iq-header-title"><h4 class="card-title">3. Ports and HTTPS</h4></div></div>
                             <div class="iq-card-body">
-                                <div class="row">
-                                    <div class="col-md-6">{% include 'dashboard/panel/_site_field.html' with field=form.tls_mode %}</div>
-                                    <div class="col-md-3">{% include 'dashboard/panel/_site_field.html' with field=form.http_port %}</div>
-                                    <div class="col-md-3" data-tls>{% include 'dashboard/panel/_site_field.html' with field=form.https_port %}</div>
-                                </div>
-                                <div class="row">
-                                    <div class="col-md-6">{% include 'dashboard/panel/_site_field.html' with field=form.extra_http_ports %}</div>
-                                    <div class="col-md-6" data-tls>{% include 'dashboard/panel/_site_field.html' with field=form.extra_https_ports %}</div>
+                                {% include 'dashboard/panel/_site_field.html' with field=form.tls_mode %}
+                                <div class="form-group">
+                                    <label>{{ form.listen_ports.label }}</label>
+                                    <table class="table table-sm table-bordered mb-2" style="max-width: 420px;">
+                                        <thead><tr><th>Port</th><th class="text-center" style="width: 90px;">SSL</th><th style="width: 50px;"></th></tr></thead>
+                                        <tbody id="ports-rows"></tbody>
+                                    </table>
+                                    <button type="button" class="btn btn-sm btn-outline-primary" id="port-add">+ Add port</button>
+                                    <div style="display: none;">{{ form.listen_ports }}</div>
+                                    <small class="form-text text-muted">{{ form.listen_ports.help_text }}</small>
+                                    <small class="form-text text-warning" id="ports-ssl-warning" style="display: none;">
+                                        SSL ports need a certificate: choose Let's Encrypt or your own files above.</small>
+                                    {% for error in form.listen_ports.errors %}<div class="text-danger small">{{ error }}</div>{% endfor %}
                                 </div>
                                 <div data-tls-mode="letsencrypt">
                                     <p class="small text-muted">WafControl asks Let's Encrypt for a free certificate when
@@ -334,6 +339,52 @@
             proxies.value = JSON.parse(document.getElementById("cloudflare-ranges-data").textContent).join("\n");
             if (header.value === "X-Real-IP" || header.value === "") { header.value = "CF-Connecting-IP"; toggle(); }
         });
+    })();
+    (function () {
+        var store = document.getElementById("id_listen_ports");
+        var rows = document.getElementById("ports-rows");
+        var tls = document.getElementById("id_tls_mode");
+        if (!store || !rows) { return; }
+        function save() {
+            var lines = [];
+            rows.querySelectorAll("tr").forEach(function (tr) {
+                var port = tr.querySelector("[data-k=port]").value.trim();
+                if (port) { lines.push(port + (tr.querySelector("[data-k=ssl]").checked ? " ssl" : "")); }
+            });
+            store.value = lines.join("\n");
+            var anySsl = rows.querySelector("[data-k=ssl]:checked") !== null;
+            document.getElementById("ports-ssl-warning").style.display = anySsl && tls.value === "none" ? "" : "none";
+        }
+        function addRow(port, ssl) {
+            var tr = document.createElement("tr");
+            tr.innerHTML = '<td><input type="number" min="1" max="65535" class="form-control form-control-sm" data-k="port"></td>' +
+                '<td class="text-center align-middle"><input type="checkbox" data-k="ssl"></td>' +
+                '<td class="text-center"><button type="button" class="btn btn-sm btn-link text-danger p-0" title="Remove">&times;</button></td>';
+            tr.querySelector("[data-k=port]").value = port || "";
+            tr.querySelector("[data-k=ssl]").checked = !!ssl;
+            tr.querySelector("button").addEventListener("click", function () { tr.remove(); save(); });
+            tr.addEventListener("input", save);
+            tr.addEventListener("change", save);
+            rows.appendChild(tr);
+            return tr;
+        }
+        store.value.split(/[\n,]+/).forEach(function (line) {
+            var parts = line.trim().split(/\s+/);
+            if (parts[0]) { addRow(parts[0], (parts[1] || "").toLowerCase() === "ssl"); }
+        });
+        if (!rows.children.length) { addRow("80", false); }
+        document.getElementById("port-add").addEventListener("click", function () {
+            addRow("", tls.value !== "none").querySelector("input").focus();
+        });
+        tls.addEventListener("change", function () {
+            // Picking a certificate with no SSL port yet: add the usual 443.
+            if (tls.value !== "none" && !rows.querySelector("[data-k=ssl]:checked")) {
+                var taken = Array.prototype.some.call(rows.querySelectorAll("[data-k=port]"), function (i) { return i.value === "443"; });
+                if (!taken) { addRow("443", true); }
+            }
+            save();
+        });
+        save();
     })();
 </script>
 {% endblock %}

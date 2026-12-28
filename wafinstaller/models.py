@@ -283,11 +283,21 @@ class Site(models.Model):
 
     @property
     def http_ports(self):
-        return [self.http_port] + [int(p) for p in self.extra_http_ports.replace(",", " ").split() if p.isdigit()]
+        ports = [self.http_port] + [int(p) for p in self.extra_http_ports.replace(",", " ").split() if p.isdigit()]
+        return [p for p in ports if p]  # http_port 0: the site has SSL ports only
 
     @property
     def https_ports(self):
-        return [self.https_port] + [int(p) for p in self.extra_https_ports.replace(",", " ").split() if p.isdigit()]
+        ports = [self.https_port] + [int(p) for p in self.extra_https_ports.replace(",", " ").split() if p.isdigit()]
+        return [p for p in ports if p]
+
+    @property
+    def listen_ports_text(self):
+        """The ports as the site form edits them: `80`, `443 ssl`, one per line."""
+        lines = [str(p) for p in self.http_ports]
+        if self.has_tls:
+            lines += [f"{p} ssl" for p in self.https_ports]
+        return "\n".join(lines)
 
     @property
     def has_tls(self):

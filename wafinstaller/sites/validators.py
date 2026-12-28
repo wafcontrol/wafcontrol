@@ -245,6 +245,30 @@ def validate_ports(text: str, label: str) -> List[int]:
     return ports
 
 
+MAX_LISTEN_PORTS = 16
+
+
+def parse_listen_ports(text: str) -> Tuple[List[int], List[int]]:
+    """Lines like `80` or `443 ssl` -> (HTTP ports, SSL ports), each in the order given."""
+    http, ssl, seen = [], [], set()
+    for line in re.split(r"[\n,]+", text or ""):
+        parts = line.lower().split()
+        if not parts:
+            continue
+        if len(parts) > 2 or (len(parts) == 2 and parts[1] != "ssl") or not parts[0].isdigit():
+            raise ValidationError(f"'{line.strip()}' is not a port (use e.g. 80 or 443 ssl).")
+        port = validate_port(int(parts[0]), "Port")
+        if port in seen:
+            raise ValidationError(f"Port {port} is listed twice.")
+        seen.add(port)
+        (ssl if len(parts) == 2 else http).append(port)
+    if not seen:
+        raise ValidationError("Add at least one port.")
+    if len(seen) > MAX_LISTEN_PORTS:
+        raise ValidationError(f"At most {MAX_LISTEN_PORTS} ports.")
+    return http, ssl
+
+
 def validate_safe_path(value: str, label: str) -> str:
     path = (value or "").strip()
     if not SAFE_PATH_RE.match(path) or "/../" in f"{path}/" or "//" in path:

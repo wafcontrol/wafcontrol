@@ -118,7 +118,7 @@ class SiteConfigService:
         note = ""
         if self.needs_certificate(site):
             note = (f"On apply, a Let's Encrypt certificate is requested for {', '.join(site.domain_list)}. "
-                    f"Every domain must point to this server and port {site.http_port} must be reachable.")
+                    "Every domain must point to this server and port 80 must be reachable.")
         return Preview(content=content, current=current, diff=diff,
                        drifted=bool(site.pk) and self.is_drifted(site, current), certificate_note=note)
 
