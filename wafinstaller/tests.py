@@ -1,6 +1,7 @@
 from datetime import datetime, timedelta, timezone as dt_timezone
 from unittest import mock
 
+from django.conf import settings
 from django.contrib.auth import get_user_model
 from django.test import TestCase, override_settings
 from django.urls import reverse
@@ -581,13 +582,11 @@ class BackendGroupTests(TestCase):
 
 # ---------------------------------------------------------------- IP lists, feeds, GeoIP
 
-import io
-import tarfile
 
 from django.core.files.uploadedfile import SimpleUploadedFile
 
 from wafinstaller.forms import IpListForm
-from wafinstaller.helper.geo_database import GeoDatabase, GeoDatabaseError
+from wafinstaller.helper.geo_database import GeoDatabaseError, GeoInstaller, Ip2LocationSource, MaxMindSource
 from wafinstaller.helper.ip_feeds import IpFeed, IpFeedError
 from wafinstaller.helper.ip_lists import IpListError, IpListService, IpLookup, drop_covered
 
@@ -711,37 +710,149 @@ class IpLookupTests(TestCase):
         self.assertEqual([s.name for s in next(l for l in resp.context["ip_lists"] if l.name == "bad").used_by], ["shop"])
 
 
-class GeoDatabaseTests(TestCase):
+def make_ip2location_bin(path, rows, tail=0xFFFFFFFF):
+    """A minimal IP2Location DB1 (IPv4) file: rows of (first address, country code, country name)."""
+    import struct
+    strings, pointers = b"", {}
+    data_start = 32
+    row_width = 8  # ip_from + country pointer
+    strings_start = data_start + len(rows) * row_width + 4
+    for _, code, name in rows:
+        if code not in pointers:
+            pointers[code] = strings_start + len(strings)
+            strings += bytes([len(code)]) + code.encode() + bytes([len(name)]) + name.encode()
+    body = b"".join(struct.pack("<II", int(ipaddress.IPv4Address(ip)), pointers[code]) for ip, code, _ in rows)
+    header = struct.pack("<BBBBBIIIIIIBBB", 1, 2, 26, 1, 15, len(rows), data_start + 1, 0, 0, 0, 0, 1, 0, 0)
+    header += b"\0" * (32 - len(header))
+    with open(path, "wb") as f:
+        f.write(header + body + struct.pack("<I", tail) + strings)
 
-    def test_rejects_non_mmdb(self):
+
+import ipaddress  # noqa: E402
+
+BIN_ROWS = [("0.0.0.0", "-", "-"), ("1.0.0.0", "US", "United States of America"),
+            ("1.0.1.0", "US", "United States of America"), ("2.0.0.0", "LY", "Libya"),
+            ("3.0.0.0", "-", "-"), ("8.0.0.0", "US", "United States of America"), ("9.0.0.0", "-", "-")]
+
+
+class GeoReaderTests(TestCase):
+
+    def setUp(self):
+        self.dir = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, self.dir, True)
+        self.bin = os.path.join(self.dir, "db1.bin")
+        make_ip2location_bin(self.bin, BIN_ROWS)
+
+    def test_ip2location_ranges_and_lookup(self):
+        from wafinstaller.helper.geo_readers import GeoReader
+        with GeoReader.open(self.bin) as reader:
+            self.assertEqual(reader.kind, "ip2location")
+            nets = [(iso, str(ipaddress.ip_network((addr, prefix)))) for iso, _, _, addr, prefix in reader.country_networks()]
+            self.assertEqual(nets, [("US", "1.0.0.0/8"), ("LY", "2.0.0.0/8"), ("US", "8.0.0.0/8")])
+            loc = reader.lookup("2.3.4.5")
+            self.assertEqual((loc.country_code, loc.country, loc.continent), ("LY", "Libya", "AF"))
+            self.assertFalse(reader.lookup("3.1.1.1").found)
+            info = reader.validate()
+            self.assertEqual((info.database_type, info.has_city, str(info.built_at.date())), ("IP2Location DB1", False, "2026-01-15"))
+
+    def test_maxmind_bundled_database(self):
+        from wafinstaller.helper.geo_readers import GeoReader
+        path = os.path.join(settings.BASE_DIR, "geo", "GeoLite2-Country.mmdb")
+        if not os.path.isfile(path):
+            self.skipTest("no bundled GeoLite2-Country")
+        with GeoReader.open(path) as reader:
+            self.assertEqual(reader.kind, "maxmind")
+            self.assertFalse(reader.validate().has_city)
+            self.assertEqual(reader.lookup("8.8.8.8").country_code, "US")
+
+    def test_garbage_is_refused(self):
+        from wafinstaller.helper.geo_readers import GeoReader, GeoReaderError
+        junk = os.path.join(self.dir, "junk")
+        with open(junk, "wb") as f:
+            f.write(os.urandom(4096))
+        with self.assertRaises(GeoReaderError):
+            GeoReader.open(junk)
+
+
+class GeoStoreTests(TestCase):
+
+    def setUp(self):
+        from wafinstaller.helper import geo_database
+        from wafinstaller.helper.geo_store import GeoLocator, GeoStore
+        self.dir = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, self.dir, True)
+        for p in (mock.patch.object(GeoStore, "folder", staticmethod(lambda: __import__("pathlib").Path(self.dir))),
+                  mock.patch.object(geo_database, "rebuild_geo_lists_async", lambda: None)):
+            p.start()
+            self.addCleanup(p.stop)
+        GeoLocator.reset()
+        self.addCleanup(GeoLocator.reset)
+        self.src = os.path.join(self.dir, "upload.bin")
+        make_ip2location_bin(self.src, BIN_ROWS)
+
+    def leftovers(self):
+        return [f for f in os.listdir(self.dir) if f.startswith(".incoming-")]
+
+    def test_install_activates_and_locates(self):
+        from wafinstaller.helper.geo_store import GeoStore
+        from wafinstaller.helper.utils import get_country_info
+        with open(self.src, "rb") as f:
+            key = GeoInstaller.install(GeoInstaller.save_chunks([f.read()]))
+        self.assertEqual(key, "ip2location")
+        self.assertEqual(GeoStore.active_key(), "ip2location")
+        self.assertEqual(get_country_info("8.8.8.8")["iso_code"], "us")
+        self.assertEqual(get_country_info("3.3.3.3")["iso_code"], "xx")
+        self.assertEqual(self.leftovers(), [])
+
+    def test_zip_from_ip2location(self):
+        import zipfile
+        archive = os.path.join(self.dir, "DB1.zip")
+        with zipfile.ZipFile(archive, "w") as zf:
+            zf.writestr("LICENSE_LITE.TXT", "license")
+            zf.write(self.src, "IP2LOCATION-LITE-DB1.BIN")
+        with open(archive, "rb") as f:
+            self.assertEqual(GeoInstaller.install(GeoInstaller.save_chunks([f.read()])), "ip2location")
+        self.assertEqual(self.leftovers(), [])
+
+    def test_bad_upload_installs_nothing(self):
+        from wafinstaller.helper.geo_store import GeoStore
         with self.assertRaises(GeoDatabaseError):
-            GeoDatabase.install(b"not a database")
+            GeoInstaller.install(GeoInstaller.save_chunks([b"not a database" * 100]))
+        self.assertEqual((GeoStore.installed_keys(), self.leftovers()), ([], []))
 
-    def test_extract_from_archive(self):
-        buf = io.BytesIO()
-        with tarfile.open(fileobj=buf, mode="w:gz") as tar:
-            data = b"mmdb-bytes"
-            info = tarfile.TarInfo("GeoLite2-Country_20261222/GeoLite2-Country.mmdb")
-            info.size = len(data)
-            tar.addfile(info, io.BytesIO(data))
-        self.assertEqual(GeoDatabase.extract_mmdb(buf.getvalue()), b"mmdb-bytes")
-        with self.assertRaises(GeoDatabaseError):
-            GeoDatabase.extract_mmdb(b"garbage")
+    def test_choose_active(self):
+        from wafinstaller.helper.geo_store import GeoStore
+        country = os.path.join(settings.BASE_DIR, "geo", "GeoLite2-Country.mmdb")
+        if not os.path.isfile(country):
+            self.skipTest("no bundled GeoLite2-Country")
+        shutil.copy(country, os.path.join(self.dir, "GeoLite2-Country.mmdb"))
+        self.assertEqual(GeoStore.active_key(), "maxmind-country")
+        with open(self.src, "rb") as f:
+            GeoInstaller.install(GeoInstaller.save_chunks([f.read()]), activate=False)
+        self.assertEqual(GeoStore.active_key(), "ip2location")  # nothing chosen: most detailed installed
+        GeoStore.set_active("maxmind-country")
+        self.assertEqual(GeoStore.active_key(), "maxmind-country")
+        self.assertEqual([d.active for d in GeoStore.installed()], [False, True])
 
-    def test_real_database_validates(self):
-        if not os.path.isfile(GeoDatabase.path()):
-            self.skipTest("no GeoLite2 database")
-        self.assertIn("Country", GeoDatabase.validate(GeoDatabase.path()))
-        self.assertIsNotNone(GeoDatabase.info().built_at)
 
-    def test_license_key_stored_encrypted(self):
-        from wafinstaller.helper.geo_database import MaxMindSettings
-        MaxMindSettings.save("123456", "secret-key")
-        stored = AppSetting.objects.get(key=MaxMindSettings.KEY).value
-        self.assertNotIn("secret-key", stored)
-        self.assertEqual(MaxMindSettings.license_key(), "secret-key")
-        MaxMindSettings.save("123456", None)  # empty field keeps the key
-        self.assertEqual(MaxMindSettings.license_key(), "secret-key")
+class GeoSourceTests(TestCase):
+
+    def test_secrets_stored_encrypted(self):
+        mm = MaxMindSource()
+        mm.save("123456", "secret-key", "GeoLite2-City")
+        self.assertNotIn("secret-key", AppSetting.objects.get(key=MaxMindSource.KEY).value)
+        mm.save("123456", None, "nonsense")  # empty field keeps the key; unknown edition ignored
+        self.assertEqual((mm.license_key(), mm.edition(), mm.target_kind()), ("secret-key", "GeoLite2-City", "maxmind-city"))
+        ip2 = Ip2LocationSource()
+        ip2.save("tok-123", "DB5LITEBINIPV6")
+        self.assertNotIn("tok-123", AppSetting.objects.get(key="ip2location.token").value)
+        self.assertIn("token=tok-123&file=DB5LITEBINIPV6", ip2.url())
+
+    def test_ip2location_error_page(self):
+        response = mock.MagicMock(status_code=200, headers={"Content-Type": "text/html", "Content-Length": "13"},
+                                  text="NO PERMISSION")
+        with self.assertRaisesRegex(GeoDatabaseError, "NO PERMISSION"):
+            Ip2LocationSource().check_response(response)
 
 
 class ClientIpHeaderTests(TestCase):

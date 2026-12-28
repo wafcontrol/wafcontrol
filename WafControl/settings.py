@@ -78,6 +78,8 @@ WAFCONTROL_CERTBOT = env('WAFCONTROL_CERTBOT', default='')
 WAFCONTROL_CERTBOT_DIR = env('WAFCONTROL_CERTBOT_DIR', default='/etc/letsencrypt')
 # GeoLite2 download URL (MaxMind's by default).
 WAFCONTROL_GEOIP_URL = env('WAFCONTROL_GEOIP_URL', default='')
+# IP2Location download URL template ({token} and {file} are filled in).
+WAFCONTROL_IP2LOCATION_URL = env('WAFCONTROL_IP2LOCATION_URL', default='')
 
 ROOT_URLCONF = 'WafControl.urls'
 

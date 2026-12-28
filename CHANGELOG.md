@@ -42,10 +42,18 @@
   - The lists page shows which managed sites use each list and the feed status, and can be filtered.
   - Check an IP: an address's country, the lists that contain it and, for each managed site, whether it is
     allowed or which list blocks it.
-  - GeoIP database: the installed database's type and build date (marked outdated after 60 days), upload of a new
-    `.mmdb` (checked before it replaces the current one), and automatic updates from MaxMind with an account ID
-    and license key (key stored encrypted; checked daily by `update_geoip_database`). Geo lists are rebuilt
-    after every new database. `WAFCONTROL_GEOIP_URL` overrides the download URL.
+  - GeoIP databases: choose the active database among MaxMind GeoLite2-Country (bundled), MaxMind
+    GeoLite2-City and IP2Location LITE (DB1 to DB11, BIN, IPv4 and IPv6). The active one is used for Geo lists,
+    the attack log and Check an IP; city-level databases also give the region and city, now stored with each
+    attack (new `region` and `city` fields) and shown in the attacks list and Check an IP (with the time zone).
+    The page lists the installed databases with their type, build date (outdated after 60 days) and size.
+    Install by upload (`.mmdb`, `.BIN`, or MaxMind's `.tar.gz` / IP2Location's `.zip`), or download with a
+    MaxMind account ID and license key (Country or City edition) or an IP2Location download token. Keys are
+    stored encrypted. Every file is checked before it replaces the current one, streamed to disk (up to 600 MB),
+    and geo lists are rebuilt after a new active database. A daily task (`update_geoip_database`) downloads a
+    new file when the installed one is older than 3 days (MaxMind) or 25 days (IP2Location). Settings:
+    `WAFCONTROL_GEOIP_URL`, `WAFCONTROL_IP2LOCATION_URL`. New dependency: `IP2Location` (official reader).
+    IP2Location LITE data requires the attribution shown on the page.
   - nginx warns when an IP list has more than 5,000 entries (they are checked one by one).
 - **Client IP header for managed sites**: for a site behind a CDN or load balancer, choose the header that
   carries the visitor's IP (X-Forwarded-For, X-Real-IP, CF-Connecting-IP or True-Client-IP) and the trusted
@@ -60,8 +68,9 @@
   duplicate ports, and Let's Encrypt without port 80 (non-SSL) are refused. Stored in the existing fields: no
   migration needed for this change.
 - Update for both: run `python manage.py makemigrations wafinstaller && python manage.py migrate` (new fields on
-  IP lists and sites). To upload a GeoIP database through the panel, allow larger requests in the panel's nginx
-  server block: `client_max_body_size 32m;` (new installs get it from the installer).
+  IP lists, sites and attacks) and `pip install -r requirements.txt` (IP2Location). To upload a GeoIP database
+  through the panel, allow larger requests in the panel's nginx server block: `client_max_body_size 256m;` (new
+  installs get it from the installer).
 - **Scheduled email reports (PDF)**: Reports page to create reports sent every N hours, days, weeks or months,
   starting at a chosen time in a chosen time zone. Each report covers the period that just ended: totals, attacks
   over time, status and severity, top IPs, countries, rules, hosts and URIs, and the latest serious attacks.

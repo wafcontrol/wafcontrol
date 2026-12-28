@@ -76,9 +76,9 @@ See [CHANGELOG.md](./CHANGELOG.md) for what changed and any extra steps for each
 
 - **Access Lists**:  
   - **IP Lists**: named allow/deny lists of IPv4/IPv6 addresses and CIDR ranges. Import from a file, or follow a public blocklist URL (feed) that is downloaded again every 6 hours.  
-  - **Geo Lists**: allow/deny lists by country, picked by name or by continent, built from the GeoLite2-Country database.  
+  - **Geo Lists**: allow/deny lists by country, picked by name or by continent, built from the active GeoIP database.  
   - **Check an IP**: shows an address's country, the lists that contain it, and whether each managed site lets it in.  
-  - **GeoIP database**: see its date, upload a new one, or let WafControl update it from MaxMind with a free GeoLite2 account.  
+  - **GeoIP database**: use MaxMind GeoLite2-Country (bundled), GeoLite2-City or IP2Location LITE (DB1 to DB11). Upload one, or let WafControl download and update it with a free MaxMind account or IP2Location token. City-level databases add the region and city to attacks.  
   - **Real client IP**: for a site behind Cloudflare, another CDN or a load balancer, pick the header that carries the visitor's IP (only trusted proxies may set it), so lists, the WAF and the attack log see the real visitor.
 
 - **Web Server Config**:  

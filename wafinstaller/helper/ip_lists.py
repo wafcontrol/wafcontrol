@@ -345,9 +345,11 @@ class IpLookup:
             raise IpListError(f"'{address}' is not a valid IPv4 or IPv6 address.")
 
     def country(self) -> Dict[str, str]:
-        from wafinstaller.helper.utils import get_country_info
-        info = get_country_info(str(self.ip))
-        return {"name": info.get("country", "Unknown"), "code": (info.get("iso_code") or "xx").upper()}
+        from wafinstaller.helper.utils import get_location
+        loc = get_location(str(self.ip))
+        if not loc.found:
+            return {"name": "Unknown", "code": "XX", "place": "", "timezone": ""}
+        return {"name": loc.country, "code": loc.country_code, "place": loc.place(), "timezone": loc.timezone}
 
     def matches(self, ip_list, country_code: str) -> str:
         """Why the IP is in the list ('' when it is not)."""

@@ -27,6 +27,9 @@ class Attack(models.Model):
     ip = models.GenericIPAddressField(null=True, blank=True)
     country = models.CharField(max_length=100)
     flag = models.CharField(max_length=10)
+    # From the active GeoIP database when it has city data (GeoLite2-City, IP2Location DB3+).
+    region = models.CharField(max_length=128, blank=True, default="")
+    city = models.CharField(max_length=128, blank=True, default="")
     rule_id = models.CharField(max_length=20, default="UNKNOWN_RULE")
     message = models.TextField(default="No message")
     uri = models.CharField(max_length=2048)

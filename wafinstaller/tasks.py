@@ -275,6 +275,8 @@ def _update_waf_attacks_core(mod, backend: str) -> str:
                         ip=ip,
                         country=country_info.get("country", "-"),
                         flag=country_info.get("iso_code", "-"),
+                        region=_no_nul(country_info.get("region") or "")[:128],
+                        city=_no_nul(country_info.get("city") or "")[:128],
                         rule_id=_no_nul(rid or ""),
                         message=_no_nul(msg or ""),
                         uri=_no_nul(full_uri or "")[:2048],
@@ -559,20 +561,20 @@ def refresh_ip_list_feeds():
 
 @shared_task
 def update_geoip_database():
-    """Download GeoLite2-Country from MaxMind when an account is configured (MaxMind updates it twice a week)."""
-    from wafinstaller.helper.geo_database import GeoDatabase, GeoDatabaseError, MaxMindSettings
-    try:
-        if not MaxMindSettings.is_configured():
-            return "MaxMind account not configured."
-        info = GeoDatabase.info()
-        if info.age_days is not None and info.age_days < 3:
-            return f"Database is {info.age_days} days old; nothing to do."
-        db_type = GeoDatabase.download_from_maxmind()
-        MaxMindSettings.record()
-        return f"Installed {db_type}."
-    except GeoDatabaseError as e:
-        MaxMindSettings.record(str(e))
-        logger.warning("GeoIP update failed: %s", e)
-        return str(e)
-    except Exception as e:  # tables missing before migrate, etc.
-        return f"skipped: {e}"
+    """Download a new GeoIP database from each configured source when the installed one is old
+    (MaxMind publishes twice a week, IP2Location LITE monthly). The active choice is not changed."""
+    from wafinstaller.helper.geo_database import SOURCES, GeoDatabaseError
+    done = []
+    for source in SOURCES:
+        try:
+            if not source.is_configured() or not source.is_due():
+                continue
+            key = source.download(activate=False)
+            done.append(f"{source.label}: installed {key}")
+        except GeoDatabaseError as e:
+            source.record(str(e))
+            logger.warning("GeoIP update from %s failed: %s", source.label, e)
+            done.append(f"{source.label}: {e}")
+        except Exception as e:  # tables missing before migrate, etc.
+            done.append(f"{source.label}: skipped ({e})")
+    return "; ".join(done) or "Nothing to update."

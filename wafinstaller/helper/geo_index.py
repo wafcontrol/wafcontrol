@@ -17,11 +17,12 @@ class GeoIndexError(Exception):
 
 
 class GeoIndex:
-    """Country -> IP networks index built from the bundled GeoLite2-Country.mmdb.
+    """Country -> IP networks index built from the active GeoIP database
+    (MaxMind .mmdb or IP2Location .BIN, see GeoStore).
 
-    Walking the whole MaxMind tree takes ~20s, so it is done once per database
-    version and cached on disk (networks as a pickle, country names as JSON).
-    The cache is rebuilt automatically when the .mmdb file changes.
+    Walking the whole database takes 10-60s, so it is done once per database file and
+    cached on disk (networks as a pickle, country names as JSON). The cache is rebuilt
+    automatically when the file, or the active database, changes.
     """
 
     _lock = threading.Lock()
@@ -41,8 +42,9 @@ class GeoIndex:
 
     @classmethod
     def _key(cls) -> str:
-        st = cls.db_path().stat()
-        return f"{int(st.st_mtime)}-{st.st_size}"
+        path = cls.db_path()
+        st = path.stat()
+        return f"{path.stem.lower()}-{int(st.st_mtime)}-{st.st_size}"
 
     @classmethod
     def _files(cls):
@@ -91,7 +93,8 @@ class GeoIndex:
     def build(cls) -> None:
         if not cls.available():
             raise GeoIndexError(f"GeoIP database not found: {cls.db_path()}")
-        import maxminddb
+        from wafinstaller.helper.geo_continents import CONTINENT_OF
+        from wafinstaller.helper.geo_readers import GeoReader, GeoReaderError
 
         base = cls.cache_dir()
         base.mkdir(parents=True, exist_ok=True)
@@ -104,17 +107,15 @@ class GeoIndex:
             networks: Dict[str, list] = {}
             names: Dict[str, str] = {}
             continents: Dict[str, str] = {}
-            with maxminddb.open_database(str(cls.db_path())) as reader:
-                for net, record in reader:
-                    country = (record or {}).get("country") or {}
-                    iso = country.get("iso_code")
-                    if not iso:
-                        continue
-                    networks.setdefault(iso, []).append(
-                        (net.version, int(net.network_address), net.prefixlen))
-                    if iso not in names:
-                        names[iso] = (country.get("names") or {}).get("en", iso)
-                        continents[iso] = ((record or {}).get("continent") or {}).get("code", "")
+            try:
+                with GeoReader.open(str(cls.db_path())) as reader:
+                    for iso, name, version, addr, prefix in reader.country_networks():
+                        networks.setdefault(iso, []).append((version, addr, prefix))
+                        if iso not in names:
+                            names[iso] = name or iso
+                            continents[iso] = CONTINENT_OF.get(iso, "")
+            except GeoReaderError as e:
+                raise GeoIndexError(str(e)) from e
             cls._atomic_write(nets_path, pickle.dumps(networks, protocol=pickle.HIGHEST_PROTOCOL))
             info = {"names": names, "continents": continents,
                     "ranges": {iso: len(nets) for iso, nets in networks.items()}}

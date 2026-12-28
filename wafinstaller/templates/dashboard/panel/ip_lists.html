@@ -21,8 +21,8 @@ python manage.py migrate</pre>
                 <div class="alert alert-info">Preparing the GeoIP country index in the background (about 30 seconds,
                     once per GeoIP database version). Geo lists can be created when it is ready &mdash; refresh this page.</div>
             {% elif not geo_available %}
-                <div class="alert alert-warning">GeoIP database not found (<code>geo/GeoLite2-Country.mmdb</code>):
-                    geo lists are unavailable.</div>
+                <div class="alert alert-warning">No GeoIP database installed: geo lists are unavailable.
+                    Install one under <a href="#geoip-db">GeoIP database</a> below.</div>
             {% endif %}
             <div class="row">
                 <div class="col-lg-12">
@@ -126,7 +126,10 @@ python manage.py migrate</pre>
                             {% if lookup_error %}<div class="alert alert-danger">{{ lookup_error }}</div>{% endif %}
                             {% if lookup %}
                                 <p class="mb-2"><code>{{ lookup.ip }}</code> is in
-                                    <strong>{{ lookup.country.name }}</strong> ({{ lookup.country.code }}).</p>
+                                    {% if lookup.country.place %}<strong>{{ lookup.country.place }}</strong>,{% endif %}
+                                    <strong>{{ lookup.country.name }}</strong> ({{ lookup.country.code }}){% if lookup.country.timezone %},
+                                    time zone {{ lookup.country.timezone }}{% endif %}.
+                                    <small class="text-muted">Source: {{ geo_active_label }}.</small></p>
                                 <div class="row">
                                     <div class="col-md-6">
                                         <h6>Lists containing it</h6>
@@ -160,49 +163,91 @@ python manage.py migrate</pre>
                             <div class="iq-header-title"><h4 class="card-title">GeoIP database</h4></div>
                         </div>
                         <div class="iq-card-body">
-                            {% if geo_db.exists %}
-                                <p class="mb-2"><strong>{{ geo_db.database_type }}</strong>,
-                                    built {{ geo_db.built_at|date:"Y-m-d"|default:"?" }}
-                                    {% if geo_db.age_days is not None %}({{ geo_db.age_days }} days ago){% endif %},
-                                    {{ geo_db.size_mb }} MB.
-                                    {% if geo_db.age_days is not None and geo_db.age_days > 60 %}
-                                        <span class="badge badge-warning">Outdated</span>
-                                        <small class="text-muted">IP ranges move between countries; update it about once a month.</small>
-                                    {% endif %}</p>
-                            {% else %}
-                                <div class="alert alert-warning">No GeoIP database installed. Upload one or set up automatic updates below.</div>
-                            {% endif %}
+                            <p class="small text-muted">The active database is used for Geo lists, the country and city
+                                of attacks, and Check an IP. City-level databases (GeoLite2-City, IP2Location DB3 and up)
+                                also give the region and city.</p>
+                            <div class="table-responsive">
+                                <table class="table table-sm table-bordered">
+                                    <thead><tr><th>Database</th><th>Data</th><th>Built</th><th>Size</th><th></th></tr></thead>
+                                    <tbody>
+                                    {% for db in geo_installed %}
+                                        <tr{% if db.active %} class="table-primary"{% endif %}>
+                                            <td><strong>{{ db.kind.label }}</strong>
+                                                {% if db.info %}<div class="small text-muted">{{ db.info.database_type }}, {{ db.info.ip_versions }}</div>{% endif %}
+                                                {% if db.error %}<div class="small text-danger">{{ db.error }}</div>{% endif %}</td>
+                                            <td>{% if db.info.has_city %}Country, region, city{% elif db.info %}Country{% else %}-{% endif %}</td>
+                                            <td class="text-nowrap">{{ db.info.built_at|date:"Y-m-d"|default:"-" }}
+                                                {% if db.age_days is not None and db.age_days > 60 %}<span class="badge badge-warning">Outdated</span>{% endif %}</td>
+                                            <td class="text-nowrap">{{ db.size_mb }} MB</td>
+                                            <td class="text-nowrap">
+                                                {% if db.active %}<span class="badge badge-primary">Active</span>
+                                                {% elif not db.error %}
+                                                    <form method="post" action="{% url 'wafinstaller:geoip_database' %}" class="d-inline">
+                                                        {% csrf_token %}<input type="hidden" name="kind" value="{{ db.kind.key }}">
+                                                        <button type="submit" name="action" value="activate" class="btn btn-sm btn-outline-primary">Use this</button>
+                                                    </form>
+                                                {% endif %}
+                                            </td>
+                                        </tr>
+                                    {% empty %}
+                                        <tr><td colspan="5" class="text-muted">No GeoIP database installed. Download or upload one below.</td></tr>
+                                    {% endfor %}
+                                    </tbody>
+                                </table>
+                            </div>
                             <div class="row">
-                                <div class="col-md-6">
-                                    <h6>Automatic updates from MaxMind</h6>
+                                <div class="col-lg-4 mb-3">
+                                    <h6>MaxMind GeoLite2</h6>
                                     <form method="post" action="{% url 'wafinstaller:geoip_database' %}" autocomplete="off">
                                         {% csrf_token %}
-                                        <div class="form-group mb-2">
-                                            <input type="text" name="account_id" value="{{ maxmind.account_id }}" class="form-control form-control-sm"
-                                                   placeholder="Account ID" inputmode="numeric">
-                                        </div>
-                                        <div class="form-group mb-2">
-                                            <input type="password" name="license_key" class="form-control form-control-sm" autocomplete="new-password"
-                                                   placeholder="{% if maxmind.has_key %}License key saved (leave empty to keep it){% else %}License key{% endif %}">
-                                        </div>
-                                        <button type="submit" name="action" value="save" class="btn btn-sm btn-primary">Save</button>
-                                        <button type="submit" name="action" value="update" class="btn btn-sm btn-outline-primary">Save and download now</button>
+                                        <select name="edition" class="form-control form-control-sm mb-2">
+                                            {% for value, label in maxmind_editions %}
+                                                <option value="{{ value }}"{% if value == maxmind.edition %} selected{% endif %}>{{ label }}</option>
+                                            {% endfor %}
+                                        </select>
+                                        <input type="text" name="account_id" value="{{ maxmind.account_id }}" class="form-control form-control-sm mb-2"
+                                               placeholder="Account ID" inputmode="numeric">
+                                        <input type="password" name="license_key" class="form-control form-control-sm mb-2" autocomplete="new-password"
+                                               placeholder="{% if maxmind.has_key %}License key saved (leave empty to keep it){% else %}License key{% endif %}">
+                                        <button type="submit" name="action" value="maxmind-save" class="btn btn-sm btn-primary">Save</button>
+                                        <button type="submit" name="action" value="maxmind-download" class="btn btn-sm btn-outline-primary">Save and download now</button>
                                     </form>
-                                    <small class="form-text text-muted">A free GeoLite2 account at maxmind.com gives an account ID and
-                                        license key. The database is then checked daily, and geo lists are rebuilt after each update.
-                                        The key is stored encrypted.</small>
-                                    {% if maxmind.last_update %}<small class="d-block text-success">Last update: {{ maxmind.last_update }}</small>{% endif %}
+                                    <small class="form-text text-muted">Free account at maxmind.com (GeoLite2). Updated
+                                        automatically when the installed file is older than 3 days.</small>
+                                    {% if maxmind.last_update %}<small class="d-block text-success">Last download: {{ maxmind.last_update }}</small>{% endif %}
                                     {% if maxmind.last_error %}<small class="d-block text-danger">Last attempt failed: {{ maxmind.last_error }}</small>{% endif %}
                                 </div>
-                                <div class="col-md-6">
+                                <div class="col-lg-4 mb-3">
+                                    <h6>IP2Location LITE</h6>
+                                    <form method="post" action="{% url 'wafinstaller:geoip_database' %}" autocomplete="off">
+                                        {% csrf_token %}
+                                        <select name="file" class="form-control form-control-sm mb-2">
+                                            {% for value, label in ip2location_files %}
+                                                <option value="{{ value }}"{% if value == ip2location.file %} selected{% endif %}>{{ label }}</option>
+                                            {% endfor %}
+                                        </select>
+                                        <input type="password" name="token" class="form-control form-control-sm mb-2" autocomplete="new-password"
+                                               placeholder="{% if ip2location.has_token %}Download token saved (leave empty to keep it){% else %}Download token{% endif %}">
+                                        <button type="submit" name="action" value="ip2location-save" class="btn btn-sm btn-primary">Save</button>
+                                        <button type="submit" name="action" value="ip2location-download" class="btn btn-sm btn-outline-primary">Save and download now</button>
+                                    </form>
+                                    <small class="form-text text-muted">Free account at lite.ip2location.com gives a download
+                                        token. The BIN file (IPv4 and IPv6) is updated monthly; WafControl checks it daily.
+                                        IP2Location LITE data requires attribution: "This site or product includes
+                                        IP2Location LITE data available from https://lite.ip2location.com".</small>
+                                    {% if ip2location.last_update %}<small class="d-block text-success">Last download: {{ ip2location.last_update }}</small>{% endif %}
+                                    {% if ip2location.last_error %}<small class="d-block text-danger">Last attempt failed: {{ ip2location.last_error }}</small>{% endif %}
+                                </div>
+                                <div class="col-lg-4 mb-3">
                                     <h6>Upload a database</h6>
                                     <form method="post" action="{% url 'wafinstaller:geoip_database' %}" enctype="multipart/form-data">
                                         {% csrf_token %}
-                                        <input type="file" name="mmdb" accept=".mmdb" class="form-control-file mb-2">
-                                        <button type="submit" name="action" value="upload" class="btn btn-sm btn-outline-secondary">Upload and install</button>
+                                        <input type="file" name="database" accept=".mmdb,.bin,.BIN,.zip,.gz,.tar.gz" class="form-control-file mb-2">
+                                        <button type="submit" name="action" value="upload" class="btn btn-sm btn-outline-secondary">Upload and use</button>
                                     </form>
-                                    <small class="form-text text-muted">A GeoLite2-Country or GeoIP2-Country <code>.mmdb</code> file.
-                                        It is checked before it replaces the current one.</small>
+                                    <small class="form-text text-muted">A MaxMind <code>.mmdb</code> (or its <code>.tar.gz</code>),
+                                        or an IP2Location <code>.BIN</code> (or its <code>.zip</code>). The file is checked before
+                                        it is used. Large files (City, DB11) are easier to get with the download buttons.</small>
                                 </div>
                             </div>
                         </div>
@@ -216,7 +261,7 @@ python manage.py migrate</pre>
                         <div class="iq-card-body">
                             <ol class="small">
                                 <li>Create a list: an <strong>IP list</strong> (addresses / CIDR ranges) or a
-                                    <strong>Geo list</strong> (countries, from the bundled GeoLite2 database), and choose
+                                    <strong>Geo list</strong> (countries, from the active GeoIP database), and choose
                                     <strong>Allow</strong> (only these may access) or <strong>Deny</strong> (block these).</li>
                                 <li>WafControl generates the files for every installed web server, tests the config and reloads it.</li>
                                 <li>Add the line once to the site config where it should apply (examples below and on each

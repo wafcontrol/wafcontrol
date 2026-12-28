@@ -106,6 +106,7 @@
                                                 <td class="text-nowrap">
                                                     {% include "dashboard/panel/_flag.html" with code=attack.flag %}
                                                     {{ attack.country }}
+                                                    {% if attack.city or attack.region %}<div class="small text-muted">{% if attack.city %}{{ attack.city }}{% if attack.region %}, {% endif %}{% endif %}{{ attack.region }}</div>{% endif %}
                                                 </td>
                                                 <td class="text-nowrap">{{ attack.rule_id }}</td>
                                                 <td><span class="cell-truncate d-inline-block"

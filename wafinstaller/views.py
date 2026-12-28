@@ -58,7 +58,8 @@ from wafinstaller.helper.server_conf import ServerConfError, get_conf_manager
 from wafinstaller.helper.users import UserManagementError, UserManagementService
 from wafinstaller.helper.geo_index import GeoIndex
 from wafinstaller.helper.ip_lists import WRITERS, IpListError, IpListService, IpLookup
-from wafinstaller.helper.geo_database import GeoDatabase, MaxMindSettings
+from wafinstaller.helper.geo_database import Ip2LocationSource, MaxMindSource
+from wafinstaller.helper.geo_store import KIND_BY_KEY, GeoStore
 from wafinstaller.sites.service import SiteInventory, is_managed
 from wafinstaller.helper.mail import MailConfig, MailError, MailService
 from wafinstaller.helper.syslog import WARNING, SyslogConfig, SyslogService, client_ip
@@ -1660,7 +1661,10 @@ class IpListListView(IpListMixin, View):
             "has_feeds": any(l.has_source for l in ip_lists),
             "servers": self.server_paths(),
             "lookup": lookup, "lookup_error": lookup_error, "lookup_ip": request.GET.get("ip", ""),
-            "geo_db": GeoDatabase.info(), "maxmind": MaxMindSettings.status(),
+            "geo_installed": GeoStore.installed(),
+            "geo_active_label": KIND_BY_KEY[GeoStore.active_key()].label,
+            "maxmind": MaxMindSource().status(), "maxmind_editions": MaxMindSource.EDITIONS,
+            "ip2location": Ip2LocationSource().status(), "ip2location_files": Ip2LocationSource.FILES,
             **self.geo_state(),
         })
 
@@ -1761,38 +1765,51 @@ class IpListRefreshFeedsView(IpListMixin, View):
         return redirect(request.POST.get("next") or "wafinstaller:ip_lists")
 
 
-@method_decorator(sensitive_post_parameters("license_key"), name="dispatch")
+@method_decorator(sensitive_post_parameters("license_key", "token"), name="dispatch")
 class GeoDatabaseView(IpListMixin, View):
-    """GeoIP database: upload a new .mmdb, or save MaxMind credentials and download now."""
+    """GeoIP databases: choose the active one, upload one, or download from MaxMind / IP2Location."""
+
+    REBUILD = "Geo lists are being rebuilt from it in the background (up to a minute)."
 
     def post(self, request):
-        from wafinstaller.helper.geo_database import GeoDatabase, GeoDatabaseError, MaxMindSettings
-        action = request.POST.get("action")
+        from wafinstaller.helper.geo_database import GeoDatabaseError, GeoInstaller, activate
+        action = request.POST.get("action", "")
+        source = None
         try:
-            if action == "upload":
-                upload = request.FILES.get("mmdb")
+            if action == "activate":
+                kind = request.POST.get("kind", "")
+                activate(kind)
+                messages.success(request, f"{KIND_BY_KEY[kind].label} is now the active database. {self.REBUILD}")
+            elif action == "upload":
+                upload = request.FILES.get("database")
                 if not upload:
-                    raise GeoDatabaseError("Choose a .mmdb file.")
-                db_type = GeoDatabase.install(upload.read())
-                messages.success(request, f"{db_type} installed. Geo lists are being rebuilt in the background "
-                                          f"(about 30 seconds).")
-            elif action in ("save", "update"):
+                    raise GeoDatabaseError("Choose a file.")
+                incoming = GeoInstaller.save_chunks(upload.chunks())
+                kind = GeoInstaller.install(incoming)
+                messages.success(request, f"{KIND_BY_KEY[kind].label} installed and active. {self.REBUILD}")
+            elif action in ("maxmind-save", "maxmind-download"):
+                source = MaxMindSource()
                 key = request.POST.get("license_key", "")
-                MaxMindSettings.save(request.POST.get("account_id", ""),
-                                     None if not key and not request.POST.get("clear_key") else key)
-                if action == "update":
-                    db_type = GeoDatabase.download_from_maxmind()
-                    MaxMindSettings.record()
-                    messages.success(request, f"{db_type} downloaded and installed. Geo lists are being rebuilt "
-                                              f"in the background (about 30 seconds).")
-                else:
-                    messages.success(request, "MaxMind settings saved. The database is checked daily and "
-                                              "updated when MaxMind publishes a new one.")
+                source.save(request.POST.get("account_id", ""), key or None, request.POST.get("edition", ""))
+                self._finish(request, source, action.endswith("download"))
+            elif action in ("ip2location-save", "ip2location-download"):
+                source = Ip2LocationSource()
+                token = request.POST.get("token", "")
+                source.save(token or None, request.POST.get("file", ""))
+                self._finish(request, source, action.endswith("download"))
         except GeoDatabaseError as e:
-            if action == "update":
-                MaxMindSettings.record(str(e))
+            if source is not None and action.endswith("download"):
+                source.record(str(e))
             messages.error(request, str(e))
         return redirect(reverse("wafinstaller:ip_lists") + "#geoip-db")
+
+    def _finish(self, request, source, download: bool):
+        if not download:
+            messages.success(request, f"{source.label} settings saved. A new database is downloaded "
+                                      f"automatically when the installed one is out of date.")
+            return
+        kind = source.download(activate=True)
+        messages.success(request, f"{KIND_BY_KEY[kind].label} downloaded, installed and active. {self.REBUILD}")
 
 
 class IpListRefreshGeoView(IpListMixin, View):

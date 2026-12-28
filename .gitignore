@@ -28,3 +28,7 @@ celerybeat-schedule
 celerybeat-schedule-shm
 celerybeat-schedule-wal
 geo/.cache/
+# GeoIP databases installed from the panel (the bundled GeoLite2-Country stays tracked)
+geo/GeoLite2-City.mmdb
+geo/IP2LOCATION-LITE.BIN
+geo/.incoming-*

@@ -63,7 +63,7 @@
                                         </div>
                                         <small class="form-text text-muted"><span id="countryCount">0</span> countries,
                                             about <span id="rangeCount">0</span> IP ranges.
-                                            Ranges come from the GeoLite2 database (see IP Lists &gt; GeoIP database).</small>
+                                            Ranges come from the active GeoIP database (see IP Lists &gt; GeoIP database).</small>
                                         {{ country_details|json_script:"country-details" }}
                                     {% elif geo_available %}
                                         <div class="alert alert-info mb-0">The GeoIP country index is being prepared
