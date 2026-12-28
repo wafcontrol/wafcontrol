@@ -171,3 +171,78 @@ class ReportSchedule(models.Model):
     def interval_label(self):
         unit = self.get_interval_unit_display().lower()
         return f"{self.interval_value} {unit[:-1] if self.interval_value == 1 else unit}"
+
+
+class Site(models.Model):
+    """A website protected by the WAF, described by fields instead of raw web server config.
+
+    The database is the source of truth: the nginx file is generated from it
+    (wafinstaller.sites) and rewritten on every change.
+    """
+    TYPE_PROXY = "proxy"
+    TYPE_STATIC = "static"
+    TYPE_REDIRECT = "redirect"
+    TYPE_CHOICES = [(TYPE_PROXY, "Reverse proxy"), (TYPE_STATIC, "Static files"), (TYPE_REDIRECT, "Redirect")]
+
+    TLS_NONE = "none"
+    TLS_FILES = "files"
+    TLS_CHOICES = [(TLS_NONE, "HTTP only"), (TLS_FILES, "HTTPS with certificate files")]
+
+    WAF_ON = "on"
+    WAF_DETECTION = "detection"
+    WAF_OFF = "off"
+    WAF_CHOICES = [(WAF_ON, "On (block attacks)"), (WAF_DETECTION, "Detection only (log, don't block)"),
+                   (WAF_OFF, "Off")]
+
+    name = models.CharField(max_length=48, unique=True)
+    enabled = models.BooleanField(default=True)
+    domains = models.TextField(help_text="One host name per line; the first is the primary domain.")
+    site_type = models.CharField(max_length=8, choices=TYPE_CHOICES, default=TYPE_PROXY)
+
+    backends = models.TextField(blank=True, help_text="One backend URL per line, e.g. http://127.0.0.1:8080.")
+    preserve_host = models.BooleanField(default=True)
+    websocket = models.BooleanField(default=False)
+    proxy_timeout = models.PositiveIntegerField(default=60)
+    static_root = models.CharField(max_length=255, blank=True)
+    redirect_to = models.CharField(max_length=2048, blank=True)
+    redirect_keep_path = models.BooleanField(default=True)
+
+    http_port = models.PositiveIntegerField(default=80)
+    tls_mode = models.CharField(max_length=8, choices=TLS_CHOICES, default=TLS_NONE)
+    https_port = models.PositiveIntegerField(default=443)
+    certificate_path = models.CharField(max_length=255, blank=True)
+    certificate_key_path = models.CharField(max_length=255, blank=True)
+    force_https = models.BooleanField(default=True)
+
+    waf_mode = models.CharField(max_length=10, choices=WAF_CHOICES, default=WAF_ON)
+    ip_lists = models.ManyToManyField(IpList, blank=True, related_name="sites")
+    max_body_mb = models.PositiveIntegerField(default=10)
+    custom_snippet = models.TextField(blank=True)
+
+    applied_hash = models.CharField(max_length=64, blank=True, default="")
+    applied_at = models.DateTimeField(null=True, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        ordering = ["name"]
+
+    def __str__(self):
+        return self.name
+
+    @property
+    def domain_list(self):
+        return [d for d in self.domains.split() if d]
+
+    @property
+    def primary_domain(self):
+        domains = self.domain_list
+        return domains[0] if domains else ""
+
+    @property
+    def backend_list(self):
+        return [b for b in self.backends.split() if b]
+
+    @property
+    def has_tls(self):
+        return self.tls_mode == self.TLS_FILES

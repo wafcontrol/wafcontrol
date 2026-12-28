@@ -1,0 +1,172 @@
+"""Panel pages for managed sites (Protection > Sites)."""
+from datetime import timedelta
+
+from django.contrib import messages
+from django.contrib.auth.mixins import LoginRequiredMixin, UserPassesTestMixin
+from django.db import connection, transaction
+from django.db.models import Count
+from django.http import Http404
+from django.shortcuts import redirect, render
+from django.utils import timezone
+from django.views import View
+
+from wafinstaller.models import Attack, Site
+from wafinstaller.sites.forms import SiteForm
+from wafinstaller.sites.service import SiteConfigError, SiteConfigService, SiteInventory
+
+
+class SiteMixin(LoginRequiredMixin, UserPassesTestMixin):
+    login_url = "wafinstaller:login"
+
+    def test_func(self):
+        return self.request.user.is_superuser
+
+    def dispatch(self, request, *args, **kwargs):
+        if request.user.is_authenticated and request.user.is_superuser and not self.table_ready():
+            return render(request, "dashboard/panel/sites.html", {"missing_table": True})
+        return super().dispatch(request, *args, **kwargs)
+
+    @staticmethod
+    def table_ready():
+        """Site is a newer model: its tables exist only after `migrate` ran on update."""
+        try:
+            tables = connection.introspection.table_names()
+            return Site._meta.db_table in tables and Site.ip_lists.through._meta.db_table in tables
+        except Exception:
+            return False
+
+    def get_site(self, site_id):
+        site = Site.objects.filter(pk=site_id).first()
+        if site is None:
+            raise Http404("Site not found")
+        return site
+
+    @staticmethod
+    def apply(request, site, force=False, success=None):
+        """Apply inside the caller's transaction: on failure the database change is rolled back too."""
+        try:
+            result = SiteConfigService().apply(site, force=force)
+        except SiteConfigError as e:
+            transaction.set_rollback(True)
+            messages.error(request, str(e))
+            return False
+        messages.success(request, f"{success or f'Site {site.name} saved.'} {result}")
+        return True
+
+
+class SiteListView(SiteMixin, View):
+    template_name = "dashboard/panel/sites.html"
+
+    def get(self, request):
+        service, inventory = SiteConfigService(), SiteInventory()
+        sites = list(Site.objects.prefetch_related("ip_lists"))
+        counts = self._attack_counts(sites)
+        rows = []
+        for site in sites:
+            rows.append({
+                "site": site,
+                "attacks": sum(counts.get(d, 0) for d in site.domain_list),
+                "drifted": site.enabled and service.is_drifted(site),
+                "missing": site.enabled and site.applied_hash and service.current(site) is None,
+            })
+        try:
+            unmanaged = inventory.unmanaged_files()
+        except OSError:
+            unmanaged = []
+        return render(request, self.template_name, {
+            "rows": rows, "unmanaged": unmanaged,
+            "nginx_installed": service.manager.is_installed(),
+            "conf_dir": service.manager.conf_dir,
+        })
+
+    @staticmethod
+    def _attack_counts(sites):
+        domains = {d for s in sites for d in s.domain_list if not d.startswith("*.")}
+        if not domains:
+            return {}
+        since = timezone.now() - timedelta(hours=24)
+        rows = (Attack.objects.filter(timestamp__gte=since, host__in=domains)
+                .values("host").annotate(n=Count("id")))
+        return {r["host"]: r["n"] for r in rows}
+
+
+class SiteFormView(SiteMixin, View):
+    """Create (no site_id) or edit a site. 'Preview' shows the generated file; 'Apply' writes it."""
+    template_name = "dashboard/panel/site_form.html"
+
+    def get(self, request, site_id=None):
+        site = self.get_site(site_id) if site_id else None
+        form = SiteForm(instance=site)
+        return self._render(request, form, site, preview=self._preview(site) if site else None)
+
+    def post(self, request, site_id=None):
+        site = self.get_site(site_id) if site_id else None
+        form = SiteForm(request.POST, instance=site)
+        if not form.is_valid():
+            return self._render(request, form, site)
+        if request.POST.get("action") == "preview":
+            draft = form.save(commit=False)
+            return self._render(request, form, site, preview=self._preview(draft, form.cleaned_data["ip_lists"]))
+        force = request.POST.get("force") == "on"
+        with transaction.atomic():
+            saved = form.save()
+            ok = self.apply(request, saved, force=force,
+                            success=f"Site {saved.name} {'created' if site is None else 'saved'}.")
+        if ok:
+            return redirect("wafinstaller:site_edit", site_id=saved.pk)
+        # Nothing was saved: show the form again with what the user typed and the reason.
+        if site is None:
+            form.instance.pk = None
+        draft = form.save(commit=False)
+        return self._render(request, form, site, preview=self._preview(draft, form.cleaned_data["ip_lists"]))
+
+    def _preview(self, site, ip_lists=None):
+        try:
+            return SiteConfigService().preview(site, ip_lists)
+        except (SiteConfigError, OSError) as e:
+            return {"error": str(e)}
+
+    def _render(self, request, form, site, preview=None):
+        service = SiteConfigService()
+        return render(request, self.template_name, {
+            "form": form, "site": site, "is_new": site is None, "preview": preview,
+            "file_path": service.path_for(site) if site else "",
+            "nginx_installed": service.manager.is_installed(),
+        })
+
+
+class SiteDeleteView(SiteMixin, View):
+
+    def post(self, request, site_id):
+        site = self.get_site(site_id)
+        try:
+            result = SiteConfigService().remove(site)
+        except SiteConfigError as e:
+            messages.error(request, f"Cannot delete '{site.name}': {e}")
+            return redirect("wafinstaller:site_edit", site_id=site.pk)
+        name = site.name
+        site.delete()
+        messages.success(request, f"Site {name} deleted. {result}")
+        return redirect("wafinstaller:sites")
+
+
+class SiteQuickView(SiteMixin, View):
+    """Quick actions from the list: enable/disable, change the WAF mode."""
+
+    def post(self, request, site_id):
+        site = self.get_site(site_id)
+        action = request.POST.get("action")
+        if action == "toggle":
+            site.enabled = not site.enabled
+            success = f"Site {site.name} {'enabled' if site.enabled else 'disabled'}."
+        elif action == "waf" and request.POST.get("waf_mode") in dict(Site.WAF_CHOICES):
+            site.waf_mode = request.POST["waf_mode"]
+            success = f"Site {site.name}: WAF {site.get_waf_mode_display().lower()}."
+        else:
+            messages.error(request, "Unknown action.")
+            return redirect("wafinstaller:sites")
+        with transaction.atomic():
+            site.save(update_fields=["enabled", "waf_mode", "updated_at"])
+            self.apply(request, site, success=success)
+        return redirect("wafinstaller:sites")
+

@@ -1,0 +1,184 @@
+{% extends 'dashboard/main/main.html' %}
+{% block title %}{% if is_new %}New Site{% else %}Site {{ site.name }}{% endif %} - Owasp Wafcontrol{% endblock %}
+
+{% block content %}
+    <div id="content-page" class="content-page">
+        <div class="container-fluid">
+            {% for message in messages %}
+                <div class="alert alert-{% if message.tags == 'error' %}danger{% else %}{{ message.tags }}{% endif %}"
+                     style="white-space: pre-wrap;">{{ message }}</div>
+            {% endfor %}
+            {% if not nginx_installed %}
+                <div class="alert alert-warning">Nginx is not installed on this server: the site cannot be applied.</div>
+            {% endif %}
+
+            <form method="post" novalidate id="siteForm">
+                {% csrf_token %}
+                {% for error in form.non_field_errors %}<div class="alert alert-danger">{{ error }}</div>{% endfor %}
+                <div class="row">
+                    <div class="col-xl-7">
+                        <div class="iq-card">
+                            <div class="iq-card-header d-flex justify-content-between">
+                                <div class="iq-header-title"><h4 class="card-title">1. Domain and type</h4></div>
+                                <a href="{% url 'wafinstaller:sites' %}" class="btn btn-sm btn-secondary align-self-center">Back</a>
+                            </div>
+                            <div class="iq-card-body">
+                                {% include 'dashboard/panel/_site_field.html' with field=form.name %}
+                                {% include 'dashboard/panel/_site_field.html' with field=form.domains %}
+                                {% include 'dashboard/panel/_site_field.html' with field=form.site_type %}
+                                {% include 'dashboard/panel/_site_field.html' with field=form.enabled %}
+                            </div>
+                        </div>
+
+                        <div class="iq-card">
+                            <div class="iq-card-header"><div class="iq-header-title"><h4 class="card-title">2. What the site serves</h4></div></div>
+                            <div class="iq-card-body">
+                                <div data-site-type="proxy">
+                                    {% include 'dashboard/panel/_site_field.html' with field=form.backends %}
+                                    {% include 'dashboard/panel/_site_field.html' with field=form.preserve_host %}
+                                    {% include 'dashboard/panel/_site_field.html' with field=form.websocket %}
+                                    {% include 'dashboard/panel/_site_field.html' with field=form.proxy_timeout %}
+                                </div>
+                                <div data-site-type="static">
+                                    {% include 'dashboard/panel/_site_field.html' with field=form.static_root %}
+                                </div>
+                                <div data-site-type="redirect">
+                                    {% include 'dashboard/panel/_site_field.html' with field=form.redirect_to %}
+                                    {% include 'dashboard/panel/_site_field.html' with field=form.redirect_keep_path %}
+                                </div>
+                            </div>
+                        </div>
+
+                        <div class="iq-card">
+                            <div class="iq-card-header"><div class="iq-header-title"><h4 class="card-title">3. HTTPS</h4></div></div>
+                            <div class="iq-card-body">
+                                <div class="row">
+                                    <div class="col-md-6">{% include 'dashboard/panel/_site_field.html' with field=form.tls_mode %}</div>
+                                    <div class="col-md-3">{% include 'dashboard/panel/_site_field.html' with field=form.http_port %}</div>
+                                    <div class="col-md-3" data-tls>{% include 'dashboard/panel/_site_field.html' with field=form.https_port %}</div>
+                                </div>
+                                <div data-tls>
+                                    {% include 'dashboard/panel/_site_field.html' with field=form.certificate_path %}
+                                    {% include 'dashboard/panel/_site_field.html' with field=form.certificate_key_path %}
+                                    {% include 'dashboard/panel/_site_field.html' with field=form.force_https %}
+                                </div>
+                            </div>
+                        </div>
+
+                        <div class="iq-card">
+                            <div class="iq-card-header"><div class="iq-header-title"><h4 class="card-title">4. Protection</h4></div></div>
+                            <div class="iq-card-body">
+                                {% include 'dashboard/panel/_site_field.html' with field=form.waf_mode %}
+                                <div class="form-group">
+                                    <label>{{ form.ip_lists.label }}</label>
+                                    {% for choice in form.ip_lists %}
+                                        <div class="form-check">
+                                            {{ choice.tag }}
+                                            <label class="form-check-label" for="{{ choice.id_for_label }}">{{ choice.choice_label }}</label>
+                                        </div>
+                                    {% empty %}
+                                        <div class="text-muted small">No lists yet. <a href="{% url 'wafinstaller:ip_lists' %}">Create IP or Geo lists</a> to use them here.</div>
+                                    {% endfor %}
+                                    <small class="form-text text-muted">{{ form.ip_lists.help_text }}</small>
+                                    {% for error in form.ip_lists.errors %}<div class="text-danger small">{{ error }}</div>{% endfor %}
+                                </div>
+                                {% include 'dashboard/panel/_site_field.html' with field=form.max_body_mb %}
+                            </div>
+                        </div>
+
+                        <div class="iq-card">
+                            <div class="iq-card-header"><div class="iq-header-title"><h4 class="card-title">5. Advanced</h4></div></div>
+                            <div class="iq-card-body">
+                                {% include 'dashboard/panel/_site_field.html' with field=form.custom_snippet %}
+                            </div>
+                        </div>
+                    </div>
+
+                    <div class="col-xl-5">
+                        <div class="iq-card" style="position: sticky; top: 90px;">
+                            <div class="iq-card-header"><div class="iq-header-title"><h4 class="card-title">Review and apply</h4></div></div>
+                            <div class="iq-card-body">
+                                {% if file_path %}<p class="small text-muted mb-2">File: <code>{{ file_path }}</code>
+                                    {% if site.applied_at %}<br>Last applied {{ site.applied_at|date:"Y-m-d H:i" }}{% endif %}</p>{% endif %}
+
+                                {% if preview.error %}
+                                    <div class="alert alert-danger small" style="white-space: pre-wrap;">{{ preview.error }}</div>
+                                {% elif preview %}
+                                    {% if preview.drifted %}
+                                        <div class="alert alert-warning small mb-2">The file on disk was edited outside the panel.
+                                            Applying replaces those edits (shown as removed lines below).</div>
+                                        <div class="form-check mb-2">
+                                            <input type="checkbox" name="force" id="force" class="form-check-input">
+                                            <label for="force" class="form-check-label">Overwrite manual changes</label>
+                                        </div>
+                                    {% endif %}
+                                    <ul class="nav nav-tabs small" role="tablist">
+                                        <li class="nav-item"><a class="nav-link active" data-toggle="tab" href="#pv-diff" role="tab">Changes</a></li>
+                                        <li class="nav-item"><a class="nav-link" data-toggle="tab" href="#pv-file" role="tab">Generated file</a></li>
+                                    </ul>
+                                    <div class="tab-content pt-2">
+                                        <div class="tab-pane fade show active" id="pv-diff" role="tabpanel">
+                                            {% if preview.changed %}
+                                                <pre class="site-diff bg-dark text-white p-2 rounded small mb-0">{% for line in preview.diff.splitlines %}<span class="{% if line|slice:':3' == '+++' or line|slice:':3' == '---' %}d-h{% elif line|first == '+' %}d-a{% elif line|first == '-' %}d-r{% elif line|first == '@' %}d-h{% endif %}">{{ line }}</span>
+{% endfor %}</pre>
+                                            {% else %}
+                                                <p class="text-muted small mb-0">The file on disk already matches these settings.</p>
+                                            {% endif %}
+                                        </div>
+                                        <div class="tab-pane fade" id="pv-file" role="tabpanel">
+                                            <pre class="bg-dark text-white p-2 rounded small mb-0">{{ preview.content|default:"(no file: the site is disabled)" }}</pre>
+                                        </div>
+                                    </div>
+                                {% else %}
+                                    <p class="text-muted small">Click <strong>Preview</strong> to see the nginx file these settings produce.</p>
+                                {% endif %}
+
+                                <div class="mt-3 d-flex flex-wrap" style="gap: 8px;">
+                                    <button type="submit" name="action" value="preview" class="btn btn-outline-primary">Preview</button>
+                                    <button type="submit" name="action" value="apply" class="btn btn-primary">
+                                        {% if is_new %}Create and apply{% else %}Save and apply{% endif %}
+                                    </button>
+                                </div>
+                                <small class="form-text text-muted">Applying writes the file, runs <code>nginx -t</code> and
+                                    reloads nginx. If the test fails, nothing is changed and the error is shown here.</small>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </form>
+
+            {% if site %}
+                <form method="post" action="{% url 'wafinstaller:site_delete' site.pk %}" class="mb-4"
+                      onsubmit="return confirm('Delete site {{ site.name|escapejs }}? Its nginx file is removed and nginx reloaded.');">
+                    {% csrf_token %}
+                    <button type="submit" class="btn btn-sm btn-outline-danger">Delete site</button>
+                </form>
+            {% endif %}
+        </div>
+    </div>
+
+    <style>
+        .site-diff span { display: inline; }
+        .site-diff .d-a { color: #7ee787; }
+        .site-diff .d-r { color: #ff7b72; }
+        .site-diff .d-h { color: #79c0ff; }
+        .site-diff, #pv-file pre { max-height: 60vh; overflow: auto; white-space: pre; }
+    </style>
+    <script>
+        (function () {
+            var type = document.getElementById('id_site_type');
+            var tls = document.getElementById('id_tls_mode');
+            function sync() {
+                document.querySelectorAll('[data-site-type]').forEach(function (el) {
+                    el.style.display = el.getAttribute('data-site-type') === type.value ? '' : 'none';
+                });
+                document.querySelectorAll('[data-tls]').forEach(function (el) {
+                    el.style.display = tls.value === 'files' ? '' : 'none';
+                });
+            }
+            type.addEventListener('change', sync);
+            tls.addEventListener('change', sync);
+            sync();
+        })();
+    </script>
+{% endblock %}

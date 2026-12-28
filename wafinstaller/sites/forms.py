@@ -1,0 +1,181 @@
+import os
+
+from django import forms
+
+from wafinstaller.models import IpList, Site
+from wafinstaller.sites import validators
+from wafinstaller.sites.service import SiteInventory
+
+LETSENCRYPT_LIVE = "/etc/letsencrypt/live"
+
+
+class SiteForm(forms.ModelForm):
+    class Meta:
+        model = Site
+        fields = [
+            "name", "domains", "site_type", "enabled",
+            "backends", "preserve_host", "websocket", "proxy_timeout",
+            "static_root", "redirect_to", "redirect_keep_path",
+            "http_port", "tls_mode", "https_port", "certificate_path", "certificate_key_path", "force_https",
+            "waf_mode", "ip_lists", "max_body_mb", "custom_snippet",
+        ]
+        labels = {
+            "site_type": "Site type", "enabled": "Enabled",
+            "backends": "Backend servers", "preserve_host": "Send the visitor's Host header to the backend",
+            "websocket": "Allow WebSocket connections", "proxy_timeout": "Backend timeout (seconds)",
+            "static_root": "Folder to serve", "redirect_to": "Redirect to",
+            "redirect_keep_path": "Keep the path and query (/page?x=1)",
+            "http_port": "HTTP port", "tls_mode": "HTTPS", "https_port": "HTTPS port",
+            "certificate_path": "Certificate file (full chain)", "certificate_key_path": "Private key file",
+            "force_https": "Redirect HTTP to HTTPS",
+            "waf_mode": "WAF mode", "ip_lists": "IP and Geo lists", "max_body_mb": "Max upload size (MB)",
+            "custom_snippet": "Custom nginx directives",
+        }
+        help_texts = {
+            "name": "Used in the config file name (wafc-site-&lt;name&gt;.conf). Lowercase letters, digits and '-'.",
+            "domains": "One per line. The first is the primary domain. <code>*.example.com</code> matches subdomains.",
+            "backends": "One per line, e.g. <code>http://127.0.0.1:8080</code>. Several backends share the load.",
+            "certificate_path": "Leave both empty to use Let's Encrypt's files for the primary domain "
+                                "(<code>/etc/letsencrypt/live/&lt;domain&gt;/</code>).",
+            "ip_lists": "Deny lists block their IPs; with an allow list, only its IPs can reach the site.",
+            "max_body_mb": "0 means no limit.",
+            "custom_snippet": "Optional. Placed inside the <code>server { }</code> block. "
+                              "<code>include</code>, <code>load_module</code> and Lua/Perl/JS directives are not allowed.",
+        }
+        widgets = {
+            "domains": forms.Textarea(attrs={"rows": 3, "spellcheck": "false", "placeholder": "example.com\nwww.example.com"}),
+            "backends": forms.Textarea(attrs={"rows": 3, "spellcheck": "false", "placeholder": "http://127.0.0.1:8080"}),
+            "custom_snippet": forms.Textarea(attrs={
+                "rows": 6, "spellcheck": "false", "style": "font-family: monospace;",
+                "placeholder": "add_header X-Frame-Options SAMEORIGIN always;\nmodsecurity_rules 'SecRuleRemoveById 942100';",
+            }),
+            "ip_lists": forms.CheckboxSelectMultiple,
+        }
+
+    def __init__(self, *args, inventory=None, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.inventory = inventory or SiteInventory()
+        self.fields["ip_lists"].queryset = IpList.objects.order_by("kind", "name")
+        self.fields["ip_lists"].label_from_instance = self._list_label
+        for name, field in self.fields.items():
+            if isinstance(field.widget, forms.CheckboxInput):
+                field.widget.attrs["class"] = "form-check-input"
+            elif isinstance(field.widget, forms.CheckboxSelectMultiple):
+                field.widget.attrs["class"] = "form-check-input"
+            else:
+                field.widget.attrs["class"] = "form-control"
+        if self.instance.pk:
+            # The name is the config file name: keep it stable.
+            self.fields["name"].disabled = True
+            self.fields["name"].help_text = "The name cannot be changed: it is the config file name."
+
+    @staticmethod
+    def _list_label(ip_list):
+        kind = "Geo" if ip_list.is_geo else "IP"
+        return f"{ip_list.name} ({kind}, {ip_list.get_action_display().lower()})"
+
+    # ---------- fields ----------
+
+    def clean_name(self):
+        if self.instance.pk:
+            return self.instance.name
+        return self._run(validators.validate_site_name, self.cleaned_data.get("name"))
+
+    def clean_domains(self):
+        return "\n".join(self._run(validators.validate_domains, self.cleaned_data.get("domains")))
+
+    def clean_custom_snippet(self):
+        return self._run(validators.validate_snippet, self.cleaned_data.get("custom_snippet"))
+
+    def clean_http_port(self):
+        return self._run(validators.validate_port, self.cleaned_data.get("http_port"), "HTTP port")
+
+    def clean_https_port(self):
+        return self._run(validators.validate_port, self.cleaned_data.get("https_port"), "HTTPS port")
+
+    def clean_proxy_timeout(self):
+        value = self.cleaned_data.get("proxy_timeout")
+        if value is not None and not 1 <= value <= 3600:
+            raise forms.ValidationError("Use 1 to 3600 seconds.")
+        return value
+
+    def clean_max_body_mb(self):
+        value = self.cleaned_data.get("max_body_mb")
+        if value is not None and value > 2048:
+            raise forms.ValidationError("At most 2048 MB.")
+        return value
+
+    # ---------- whole form ----------
+
+    def clean(self):
+        data = super().clean()
+        site_type = data.get("site_type")
+        if site_type == Site.TYPE_PROXY:
+            self._field("backends", lambda v: "\n".join(validators.validate_backends(v)))
+        elif site_type == Site.TYPE_STATIC:
+            self._field("static_root", validators.validate_static_root, required="Enter the folder to serve.")
+        elif site_type == Site.TYPE_REDIRECT:
+            self._field("redirect_to", validators.validate_redirect_url, required="Enter the URL to redirect to.")
+
+        if data.get("tls_mode") == Site.TLS_FILES:
+            self._clean_certificates(data)
+            if data.get("http_port") and data.get("http_port") == data.get("https_port"):
+                self.add_error("https_port", "The HTTPS port must differ from the HTTP port.")
+
+        self._clean_domain_conflicts(data.get("domains") or "")
+        self._clean_lists(data.get("ip_lists") or [])
+        return data
+
+    def _clean_certificates(self, data):
+        cert, key = (data.get("certificate_path") or "").strip(), (data.get("certificate_key_path") or "").strip()
+        if not cert and not key:
+            primary = (data.get("domains") or "").split("\n")[0].replace("*.", "")
+            if not primary:
+                return
+            cert = f"{LETSENCRYPT_LIVE}/{primary}/fullchain.pem"
+            key = f"{LETSENCRYPT_LIVE}/{primary}/privkey.pem"
+        for field, value, label in (("certificate_path", cert, "Certificate"),
+                                    ("certificate_key_path", key, "Private key")):
+            try:
+                path = validators.validate_safe_path(value, label)
+            except forms.ValidationError as e:
+                self.add_error(field, e)
+                continue
+            if not os.path.isfile(path):
+                self.add_error(field, f"{label} file not found: {path}. Create it first "
+                                      f"(e.g. certbot certonly --webroot) or enter another path.")
+            data[field] = path
+
+    def _clean_domain_conflicts(self, domains_text):
+        domains = set(domains_text.split())
+        if not domains:
+            return
+        panel = domains & set(self.inventory.panel_server_names())
+        if panel:
+            self.add_error("domains", f"{', '.join(sorted(panel))} is the panel's own address.")
+        for other in Site.objects.exclude(pk=self.instance.pk):
+            taken = domains & set(other.domain_list)
+            if taken:
+                self.add_error("domains", f"{', '.join(sorted(taken))} already belongs to site '{other.name}'.")
+
+    def _clean_lists(self, ip_lists):
+        geo_allow = [l.name for l in ip_lists if l.is_geo and l.is_allow]
+        if len(geo_allow) > 1:
+            # Each allow geo list adds a check that must pass: two would only let in their intersection.
+            self.add_error("ip_lists", "Choose at most one allow Geo list (combine the countries in one list).")
+
+    # ---------- helpers ----------
+
+    def _field(self, name, check, required=None):
+        value = (self.cleaned_data.get(name) or "").strip()
+        if not value and required:
+            self.add_error(name, required)
+            return
+        try:
+            self.cleaned_data[name] = check(value)
+        except forms.ValidationError as e:
+            self.add_error(name, e)
+
+    @staticmethod
+    def _run(check, value, *args):
+        return check(value, *args) if value is not None else value

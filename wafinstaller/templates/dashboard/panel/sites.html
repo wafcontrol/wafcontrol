@@ -1,0 +1,135 @@
+{% extends 'dashboard/main/main.html' %}
+{% block title %}Sites - Owasp Wafcontrol{% endblock %}
+
+{% block content %}
+    <div id="content-page" class="content-page">
+        <div class="container-fluid">
+            {% for message in messages %}
+                <div class="alert alert-{% if message.tags == 'error' %}danger{% else %}{{ message.tags }}{% endif %}"
+                     style="white-space: pre-wrap;">{{ message }}</div>
+            {% endfor %}
+
+            {% if missing_table %}
+                <div class="alert alert-warning d-block">
+                    <strong>Database update required.</strong> The Sites table is missing.
+                    Run the following in the WafControl directory (with its virtualenv active), then restart the panel:
+                    <pre class="bg-dark text-white p-2 rounded mt-2 mb-0">python manage.py makemigrations wafinstaller
+python manage.py migrate</pre>
+                </div>
+            {% else %}
+            {% if not nginx_installed %}
+                <div class="alert alert-warning">Nginx is not installed on this server: sites can be saved but not applied.</div>
+            {% endif %}
+
+            <div class="row">
+                <div class="col-lg-12">
+                    <div class="iq-card">
+                        <div class="iq-card-header d-flex justify-content-between">
+                            <div class="iq-header-title"><h4 class="card-title">Sites</h4></div>
+                            <div class="align-self-center">
+                                <a href="{% url 'wafinstaller:site_add' %}" class="btn btn-sm btn-success">+ New Site</a>
+                            </div>
+                        </div>
+                        <div class="iq-card-body">
+                            <p class="text-muted small mb-3">Each site is a website behind the WAF. WafControl writes its
+                                nginx file from these settings, tests it with <code>nginx -t</code> and reloads nginx; a
+                                failed test changes nothing.</p>
+                            <div class="table-responsive">
+                                <table class="table table-striped table-bordered mb-0">
+                                    <thead>
+                                    <tr>
+                                        <th>Site</th>
+                                        <th>Domains</th>
+                                        <th>Serves</th>
+                                        <th>HTTPS</th>
+                                        <th>WAF</th>
+                                        <th class="text-right text-nowrap">Attacks 24h</th>
+                                        <th>Actions</th>
+                                    </tr>
+                                    </thead>
+                                    <tbody>
+                                    {% for row in rows %}
+                                        {% with s=row.site %}
+                                        <tr{% if not s.enabled %} class="text-muted"{% endif %}>
+                                            <td class="text-nowrap">
+                                                <a href="{% url 'wafinstaller:site_edit' s.pk %}"><strong>{{ s.name }}</strong></a>
+                                                {% if not s.enabled %}<span class="badge badge-secondary ml-1">disabled</span>{% endif %}
+                                                {% if row.drifted %}<span class="badge badge-warning ml-1" title="The file was edited outside the panel">edited outside</span>{% endif %}
+                                                {% if row.missing %}<span class="badge badge-warning ml-1" title="The file was deleted outside the panel">file missing</span>{% endif %}
+                                            </td>
+                                            <td>{% for d in s.domain_list %}<div class="text-nowrap">{{ d }}</div>{% endfor %}</td>
+                                            <td>
+                                                {% if s.site_type == 'proxy' %}
+                                                    {% for b in s.backend_list %}<div class="text-nowrap"><code>{{ b }}</code></div>{% endfor %}
+                                                {% elif s.site_type == 'static' %}
+                                                    <span class="text-muted">files</span> <code>{{ s.static_root }}</code>
+                                                {% else %}
+                                                    <span class="text-muted">redirect</span> <code>{{ s.redirect_to }}</code>
+                                                {% endif %}
+                                            </td>
+                                            <td>
+                                                {% if s.has_tls %}<span class="badge badge-success">HTTPS</span>{% if s.force_https %}<small class="text-muted d-block">HTTP redirects</small>{% endif %}
+                                                {% else %}<span class="badge badge-light">HTTP</span>{% endif %}
+                                            </td>
+                                            <td>
+                                                <form method="post" action="{% url 'wafinstaller:site_quick' s.pk %}" class="d-inline">
+                                                    {% csrf_token %}
+                                                    <input type="hidden" name="action" value="waf">
+                                                    <select name="waf_mode" class="form-control form-control-sm" style="min-width: 150px;"
+                                                            onchange="this.form.submit()" title="Change the WAF mode of this site">
+                                                        <option value="on" {% if s.waf_mode == 'on' %}selected{% endif %}>On</option>
+                                                        <option value="detection" {% if s.waf_mode == 'detection' %}selected{% endif %}>Detection only</option>
+                                                        <option value="off" {% if s.waf_mode == 'off' %}selected{% endif %}>Off</option>
+                                                    </select>
+                                                </form>
+                                            </td>
+                                            <td class="text-right">
+                                                <a href="{% url 'wafinstaller:waf_attacks' %}?host={{ s.primary_domain|urlencode }}">{{ row.attacks }}</a>
+                                            </td>
+                                            <td class="text-nowrap">
+                                                <a href="{% url 'wafinstaller:site_edit' s.pk %}" class="btn btn-sm btn-primary">Edit</a>
+                                                <form method="post" action="{% url 'wafinstaller:site_quick' s.pk %}" class="d-inline">
+                                                    {% csrf_token %}
+                                                    <input type="hidden" name="action" value="toggle">
+                                                    <button type="submit" class="btn btn-sm btn-outline-secondary">
+                                                        {% if s.enabled %}Disable{% else %}Enable{% endif %}
+                                                    </button>
+                                                </form>
+                                            </td>
+                                        </tr>
+                                        {% endwith %}
+                                    {% empty %}
+                                        <tr><td colspan="7" class="text-center text-muted py-4">
+                                            No sites yet. <a href="{% url 'wafinstaller:site_add' %}">Add your first site</a>:
+                                            a domain, the backend it forwards to, and the protection it gets.
+                                        </td></tr>
+                                    {% endfor %}
+                                    </tbody>
+                                </table>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+                {% if unmanaged %}
+                <div class="col-lg-12">
+                    <div class="iq-card">
+                        <div class="iq-card-header">
+                            <div class="iq-header-title"><h4 class="card-title">Other config files</h4></div>
+                        </div>
+                        <div class="iq-card-body">
+                            <p class="text-muted small">Hand-written files in <code>{{ conf_dir }}</code>. They keep working
+                                as they are and can still be edited in the text editor.</p>
+                            <ul class="mb-2">
+                                {% for f in unmanaged %}<li><code>{{ f.name }}</code></li>{% endfor %}
+                            </ul>
+                            <a href="{% url 'wafinstaller:server_conf' 'nginx' %}" class="btn btn-sm btn-outline-primary">Open Nginx Config</a>
+                        </div>
+                    </div>
+                </div>
+                {% endif %}
+            </div>
+            {% endif %}
+        </div>
+    </div>
+{% endblock %}

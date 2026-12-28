@@ -3,6 +3,18 @@
 ## Unreleased
 
 ### Added
+- **Managed sites** (Protection > Sites, nginx): add a website behind the WAF with forms instead of writing nginx
+  config. A site has domains, a type (reverse proxy, static files or redirect), backends, HTTP/HTTPS ports and
+  certificate files (Let's Encrypt paths by default), a WAF mode (on, detection only, off), IP and Geo lists, an
+  upload limit, and an optional custom snippet for directives the form does not cover. Preview shows the generated
+  file and the diff before applying; Apply writes `/etc/nginx/conf.d/wafc-site-<name>.conf`, runs `nginx -t` and
+  reloads, and on a failed test restores the previous file and saves nothing. Quick actions in the list switch a
+  site's WAF mode or disable it. Every value is checked against an allow-list (no `;`, `{`, `}`, quotes or `$` in
+  domains, backends and paths); the snippet must keep its braces balanced and may not use `include`,
+  `load_module` or Lua/Perl/JS directives. A file edited by hand is detected and only overwritten after
+  confirmation, and hand-written files are never overwritten. Hand-written configs keep working and stay editable
+  in Nginx Config; generated files are shown there as read-only. An IP list used by a site cannot be deleted.
+  Update: run `python manage.py makemigrations wafinstaller && python manage.py migrate`.
 - **Scheduled email reports (PDF)**: Reports page to create reports sent every N hours, days, weeks or months,
   starting at a chosen time in a chosen time zone. Each report covers the period that just ended: totals, attacks
   over time, status and severity, top IPs, countries, rules, hosts and URIs, and the latest serious attacks.

@@ -103,6 +103,14 @@
                     <!-- ===== Protection ===== -->
                     <li class="iq-menu-title"><i class="ri-subtract-line"></i><span>Protection</span></li>
 
+                    {% if nginx_installed %}
+                    <li class="{% if page in 'sites site_add site_edit' %}active{% endif %}">
+                        <a href="{% url 'wafinstaller:sites' %}" class="iq-waves-effect">
+                            <i class="las la-globe iq-arrow-left"></i><span>Sites</span>
+                        </a>
+                    </li>
+                    {% endif %}
+
                     <li class="{% if page in 'crs_rules categorized_files' %}active{% endif %}">
                         <a href="#rule-management" class="iq-waves-effect" data-toggle="collapse"
                            aria-expanded="{% if page in 'crs_rules categorized_files' %}true{% else %}false{% endif %}">

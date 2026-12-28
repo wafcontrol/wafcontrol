@@ -162,3 +162,226 @@ class AttackPagesUiTests(TestCase):
     def test_page_heading_names_the_page(self):
         html = self.client.get(reverse("wafinstaller:top-attacker")).content.decode()
         self.assertIn('<h4 class="mb-0 text-dark">Top Attackers</h4>', html)
+
+
+# -------------------------
+# Managed sites
+# -------------------------
+
+import os
+import shutil
+import tempfile
+
+from django.core.exceptions import ValidationError
+
+from wafinstaller.helper.server_conf import NginxConfManager
+from wafinstaller.models import IpList, Site
+from wafinstaller.sites import validators
+from wafinstaller.sites.forms import SiteForm
+from wafinstaller.sites.renderer import NginxSiteRenderer
+from wafinstaller.sites.service import SiteConfigError, SiteConfigService, SiteDriftError
+
+SITE_FORM = dict(name="shop", domains="shop.example.com", site_type="proxy", enabled="on",
+                 backends="http://127.0.0.1:8080", preserve_host="on", proxy_timeout=60,
+                 http_port=80, https_port=443, tls_mode="none", waf_mode="on", max_body_mb=10)
+
+
+class SiteValidatorTests(TestCase):
+
+    def test_domains_are_normalized_and_injection_is_rejected(self):
+        self.assertEqual(validators.validate_domains("Shop.Example.com.\n*.example.com\nshop.example.com"),
+                         ["shop.example.com", "*.example.com"])
+        for bad in ["a.com;", "a.com}", "a b;c", "$host", "a.com\nhttp{", "1.2.3.4"]:
+            with self.assertRaises(ValidationError, msg=bad):
+                validators.validate_domains(bad)
+
+    def test_backends_are_normalized(self):
+        self.assertEqual(validators.validate_backends("127.0.0.1:8080\nhttp://[::1]:9000\napp.local"),
+                         ["http://127.0.0.1:8080", "http://[::1]:9000", "http://app.local:80"])
+        for bad in ["http://a.com/path", "ftp://a.com", "http://a.com:8080;x", "http://u:p@a.com",
+                    "http://a.com\nhttps://b.com"]:
+            with self.assertRaises(ValidationError, msg=bad):
+                validators.validate_backends(bad)
+
+    def test_snippet_cannot_leave_the_server_block(self):
+        self.assertEqual(validators.validate_snippet("add_header X 1 always;\nlocation /a { return 204; }"),
+                         "add_header X 1 always;\nlocation /a { return 204; }")
+        for bad in ["}\nserver { listen 81; }", "include /etc/passwd;", "load_module x.so;",
+                    "content_by_lua_block { }", "add_header X a#}\nlisten 82;", "return 200", "a { b { c { d; } } }",
+                    "add_header X 'open;"]:
+            with self.assertRaises(ValidationError, msg=bad):
+                validators.validate_snippet(bad)
+        # Escaped and variable braces are literal for nginx too.
+        validators.validate_snippet("set $x a\\};\nset $y ${host}z;")
+
+    def test_static_root_refuses_system_folders(self):
+        self.assertEqual(validators.validate_static_root("/srv/www/"), "/srv/www")
+        for bad in ["/", "/etc", "/etc/nginx", "/root/x", "/srv/../etc", "srv/www", "/srv/w w"]:
+            with self.assertRaises(ValidationError, msg=bad):
+                validators.validate_static_root(bad)
+
+
+class SiteRendererTests(TestCase):
+
+    def site(self, **kw):
+        values = dict(name="shop", domains="shop.example.com\nwww.example.com", site_type=Site.TYPE_PROXY,
+                      backends="http://127.0.0.1:8080")
+        values.update(kw)
+        return Site.objects.create(**values)
+
+    def test_https_with_redirect_and_detection_mode(self):
+        text = NginxSiteRenderer().render(self.site(tls_mode=Site.TLS_FILES, certificate_path="/c.pem",
+                                                    certificate_key_path="/k.pem", waf_mode=Site.WAF_DETECTION), [])
+        self.assertTrue(text.startswith("# Managed by OWASP WafControl - site 'shop'"))
+        self.assertIn("upstream wafc_site_shop {\n    server 127.0.0.1:8080;", text)
+        self.assertIn("return 301 https://$host$request_uri;", text)
+        self.assertIn("listen 443 ssl;", text)
+        self.assertIn("modsecurity_rules 'SecRuleEngine DetectionOnly';", text)
+        self.assertEqual(text.count("{"), text.count("}"))
+
+    def test_lists_deny_before_allow(self):
+        deny = IpList.objects.create(name="bad", action="deny")
+        allow = IpList.objects.create(name="office", action="allow")
+        geo = IpList.objects.create(name="ly-only", kind="geo", action="allow", countries="LY")
+        text = NginxSiteRenderer().render(self.site(), [allow, geo, deny])
+        self.assertLess(text.index("iplists/bad.conf"), text.index("iplists/office.conf"))
+        self.assertLess(text.index("iplists/office.conf"), text.index("deny all;"))
+        self.assertIn("if ($wafc_geo_ly_only = 0) { return 403; }", text)
+
+    def test_waf_off_and_redirect_site(self):
+        text = NginxSiteRenderer().render(self.site(site_type=Site.TYPE_REDIRECT, backends="",
+                                                    redirect_to="https://new.example.com/", waf_mode=Site.WAF_OFF), [])
+        self.assertIn("modsecurity off;", text)
+        self.assertIn("return 301 https://new.example.com$request_uri;", text)
+        self.assertNotIn("upstream", text)
+
+
+class _TempNginxMixin:
+    """Point the nginx manager at a temp folder and fake `nginx -t` / reload."""
+
+    def setUp(self):
+        super().setUp()
+        self.conf_dir = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, self.conf_dir, True)
+        self.nginx_ok = True
+        patches = [
+            mock.patch.object(NginxConfManager, "CONF_DIR", self.conf_dir),
+            mock.patch.object(NginxConfManager, "is_installed", staticmethod(lambda: True)),
+            mock.patch.object(NginxConfManager, "test_config",
+                              lambda _self: (self.nginx_ok, "" if self.nginx_ok else "nginx: [emerg] bad")),
+            mock.patch.object(NginxConfManager, "reload", lambda _self: "Saved and Nginx reloaded."),
+            mock.patch("wafinstaller.sites.service.LOCK_PATH", os.path.join(self.conf_dir, ".lock")),
+        ]
+        for p in patches:
+            p.start()
+            self.addCleanup(p.stop)
+
+    def service(self):
+        return SiteConfigService(lock_path=os.path.join(self.conf_dir, ".lock"))
+
+    def path(self, name="shop"):
+        return os.path.join(self.conf_dir, f"wafc-site-{name}.conf")
+
+
+class SiteServiceTests(_TempNginxMixin, TestCase):
+
+    def setUp(self):
+        super().setUp()
+        self.site = Site.objects.create(name="shop", domains="shop.example.com", backends="http://127.0.0.1:8080")
+
+    def test_apply_writes_file_and_remembers_it(self):
+        self.service().apply(self.site)
+        self.site.refresh_from_db()
+        self.assertTrue(os.path.isfile(self.path()))
+        self.assertEqual(len(self.site.applied_hash), 64)
+        self.assertFalse(self.service().is_drifted(self.site))
+
+    def test_failed_test_restores_previous_file(self):
+        self.service().apply(self.site)
+        before = open(self.path()).read()
+        self.site.domains = "other.example.com"
+        self.nginx_ok = False
+        with self.assertRaises(SiteConfigError):
+            self.service().apply(self.site)
+        self.assertEqual(open(self.path()).read(), before)
+
+    def test_hand_edit_needs_force(self):
+        self.service().apply(self.site)
+        self.site.refresh_from_db()
+        with open(self.path(), "a") as f:
+            f.write("# edited\n")
+        with self.assertRaises(SiteDriftError):
+            self.service().apply(self.site)
+        self.service().apply(self.site, force=True)
+        self.assertNotIn("# edited", open(self.path()).read())
+
+    def test_unmanaged_file_is_never_overwritten_and_disable_removes(self):
+        with open(self.path(), "w") as f:
+            f.write("server { listen 80; }\n")
+        with self.assertRaises(SiteConfigError):
+            self.service().apply(self.site, force=True)
+        os.remove(self.path())
+        self.service().apply(self.site)
+        self.site.enabled = False
+        self.service().apply(self.site)
+        self.assertFalse(os.path.exists(self.path()))
+
+
+class SiteViewTests(_TempNginxMixin, TestCase):
+
+    def setUp(self):
+        super().setUp()
+        self.admin = get_user_model().objects.create_superuser("admin", "a@example.com", "pw")
+        self.client.force_login(self.admin)
+
+    def test_only_superusers(self):
+        staff = get_user_model().objects.create_user("staff", "s@example.com", "pw")
+        self.client.force_login(staff)
+        self.assertEqual(self.client.get(reverse("wafinstaller:sites")).status_code, 403)
+
+    def test_preview_writes_nothing(self):
+        resp = self.client.post(reverse("wafinstaller:site_add"), dict(SITE_FORM, action="preview"))
+        self.assertEqual(resp.status_code, 200)
+        self.assertIn("proxy_pass http://wafc_site_shop;", resp.context["preview"].content)
+        self.assertFalse(Site.objects.exists())
+        self.assertFalse(os.path.exists(self.path()))
+
+    def test_apply_creates_site_and_file(self):
+        resp = self.client.post(reverse("wafinstaller:site_add"), dict(SITE_FORM, action="apply"))
+        site = Site.objects.get(name="shop")
+        self.assertRedirects(resp, reverse("wafinstaller:site_edit", args=[site.pk]))
+        self.assertIn("server_name shop.example.com;", open(self.path()).read())
+
+    def test_failed_nginx_test_saves_nothing(self):
+        self.nginx_ok = False
+        resp = self.client.post(reverse("wafinstaller:site_add"), dict(SITE_FORM, action="apply"))
+        self.assertEqual(resp.status_code, 200)
+        self.assertFalse(Site.objects.exists())
+        self.assertFalse(os.path.exists(self.path()))
+        self.assertContains(resp, "config test failed")
+
+    def test_quick_waf_mode_switch(self):
+        self.client.post(reverse("wafinstaller:site_add"), dict(SITE_FORM, action="apply"))
+        site = Site.objects.get(name="shop")
+        self.client.post(reverse("wafinstaller:site_quick", args=[site.pk]), {"action": "waf", "waf_mode": "detection"})
+        self.assertIn("SecRuleEngine DetectionOnly", open(self.path()).read())
+
+    def test_domain_belongs_to_one_site(self):
+        self.client.post(reverse("wafinstaller:site_add"), dict(SITE_FORM, action="apply"))
+        form = SiteForm(dict(SITE_FORM, name="copy"))
+        self.assertFalse(form.is_valid())
+        self.assertIn("already belongs to site 'shop'", form.errors["domains"][0])
+
+    def test_ip_list_in_use_cannot_be_deleted(self):
+        ip_list = IpList.objects.create(name="office", action="allow", entries="10.0.0.1")
+        site = Site.objects.create(name="shop", domains="shop.example.com", backends="http://127.0.0.1:8080")
+        site.ip_lists.add(ip_list)
+        self.client.post(reverse("wafinstaller:ip_list_delete", args=[ip_list.pk]))
+        self.assertTrue(IpList.objects.filter(pk=ip_list.pk).exists())
+
+    def test_generated_file_is_read_only_in_text_editor(self):
+        self.client.post(reverse("wafinstaller:site_add"), dict(SITE_FORM, action="apply"))
+        resp = self.client.post(reverse("wafinstaller:server_conf_save", args=["nginx", "wafc-site-shop.conf"]),
+                                data='{"content": "server {}"}', content_type="application/json")
+        self.assertFalse(resp.json()["success"])
+        self.assertIn("generated by WafControl", resp.json()["error"])
