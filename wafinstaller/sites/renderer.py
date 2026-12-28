@@ -3,11 +3,13 @@
 Every value rendered here was validated by `validators` (the form runs them); the
 renderer re-checks the few that would be dangerous if a bad value reached it anyway.
 """
+import dataclasses
 from typing import Iterable, List
 from urllib.parse import urlsplit
 
 from wafinstaller.helper.ip_lists import NginxIpListWriter
 from wafinstaller.sites import validators
+from wafinstaller.sites.health import BackendHealth
 
 MARKER = "# Managed by OWASP WafControl - site"
 CUSTOM_BEGIN = "# BEGIN custom (from the site's Advanced tab)"
@@ -144,7 +146,11 @@ class NginxSiteRenderer(SiteRenderer):
     def _upstream(cls, site, ident: str) -> List[str]:
         method = cls.LB_DIRECTIVES.get(site.lb_method)
         lines = [method] if method else []
-        lines += [b.nginx_server() for b in validators.parse_backends(site.backends)]
+        down = BackendHealth(site).down_urls()  # failed the health check: nginx skips them
+        for b in validators.parse_backends(site.backends):
+            if b.url in down:
+                b = dataclasses.replace(b, role=validators.ROLE_DOWN)
+            lines.append(b.nginx_server())
         return cls._block(f"upstream wafc_site_{ident}", lines + ["keepalive 16;"])
 
     @staticmethod

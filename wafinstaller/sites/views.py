@@ -7,6 +7,7 @@ from django.db import connection, transaction
 from django.db.models import Count
 from django.http import Http404
 from django.shortcuts import redirect, render
+from django.urls import reverse
 from django.utils import timezone
 from django.views import View
 
@@ -179,3 +180,21 @@ class SiteQuickView(SiteMixin, View):
             self.apply(request, site, success=success)
         return redirect("wafinstaller:sites")
 
+
+
+class SiteHealthCheckView(SiteMixin, View):
+    """Run a site's backend health check now (the same check the background task runs)."""
+
+    def post(self, request, site_id):
+        from wafinstaller.sites.health import BackendHealth
+        site = self.get_site(site_id)
+        if not site.health_enabled:
+            messages.error(request, "Turn the health check on and save the site first.")
+            return redirect("wafinstaller:site_edit", site_id=site.pk)
+        health = BackendHealth(site)
+        change = health.check()
+        rows = [f"{url}: {'up' if st and st.get('up') else 'down' if st and st.get('up') is False else 'checking'}"
+                f" ({st.get('detail') if st else 'no answer yet'})" for url, st in site.health_rows]
+        (messages.warning if change else messages.success)(
+            request, f"Health check: {'; '.join(rows)}." + (f" Config updated: {change}." if change else ""))
+        return redirect(reverse("wafinstaller:site_edit", args=[site.pk]) + "#health")

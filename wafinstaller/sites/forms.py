@@ -16,6 +16,8 @@ class SiteForm(forms.ModelForm):
         fields = [
             "name", "domains", "site_type", "enabled",
             "backends", "lb_method", "preserve_host", "websocket", "proxy_timeout",
+            "health_check", "health_path", "health_status", "health_interval", "health_timeout",
+            "health_fails", "health_passes",
             "static_root", "redirect_to", "redirect_keep_path",
             "tls_mode", "certificate_path", "certificate_key_path", "force_https",
             "waf_mode", "ip_lists", "client_ip_header", "trusted_proxies", "max_body_mb", "custom_snippet",
@@ -32,6 +34,9 @@ class SiteForm(forms.ModelForm):
             "waf_mode": "WAF mode", "ip_lists": "IP and Geo lists", "max_body_mb": "Max upload size (MB)",
             "custom_snippet": "Custom nginx directives",
             "client_ip_header": "Client IP header", "trusted_proxies": "Trusted proxies",
+            "health_check": "Health check", "health_path": "Path", "health_status": "Healthy status codes",
+            "health_interval": "Every (seconds)", "health_timeout": "Timeout (seconds)",
+            "health_fails": "Down after failures", "health_passes": "Up after successes",
         }
         help_texts = {
             "name": "Used in the config file name (wafc-site-&lt;name&gt;.conf). Lowercase letters, digits and '-'.",
@@ -40,6 +45,11 @@ class SiteForm(forms.ModelForm):
                         "after <em>max fails</em> errors within the <em>fail timeout</em> a server is skipped for that "
                         "long. A <em>backup</em> server only gets requests when every active server is down.",
             "lb_method": "How requests are spread over the active servers.",
+            "health_check": "Optional. WafControl probes each server; one that fails is taken out of the group "
+                            "(written as <em>down</em>) until it answers again. If every server fails, none is "
+                            "taken out.",
+            "health_path": "Requested with the site's primary domain as Host, e.g. <code>/health</code>.",
+            "health_status": "Codes or ranges, e.g. <code>200-399</code> or <code>200, 204</code>.",
             "certificate_path": "Leave both empty to use certbot's files for the primary domain "
                                 "(<code>/etc/letsencrypt/live/&lt;domain&gt;/</code>).",
             "ip_lists": "Deny lists block their IPs; with an allow list, only its IPs can reach the site.",
@@ -79,6 +89,9 @@ class SiteForm(forms.ModelForm):
         self.fields["acme_email"].initial = (
             AppSetting.objects.filter(key=EMAIL_SETTING).values_list("value", flat=True).first() or "")
         self.fields["lb_method"].required = False  # empty = round robin
+        for name in self.HEALTH_LIMITS:  # only needed when the health check is on; empty = default
+            self.fields[name].required = False
+            self.fields[name].widget.attrs.update(min=self.HEALTH_LIMITS[name][0], max=self.HEALTH_LIMITS[name][1])
         self.fields["ip_lists"].queryset = IpList.objects.order_by("kind", "name")
         self.fields["ip_lists"].label_from_instance = self._list_label
         for name, field in self.fields.items():
@@ -160,7 +173,33 @@ class SiteForm(forms.ModelForm):
         self._clean_domain_conflicts(data.get("domains") or "")
         self._clean_lists(data.get("ip_lists") or [])
         self._clean_client_ip(data)
+        self._clean_health(data)
         return data
+
+    HEALTH_LIMITS = {"health_interval": (5, 3600), "health_timeout": (1, 60),
+                     "health_fails": (1, 20), "health_passes": (1, 20)}
+
+    def _clean_health(self, data):
+        for name in self.HEALTH_LIMITS:
+            if data.get(name) is None:
+                data[name] = Site._meta.get_field(name).default
+        data["health_path"] = data.get("health_path") or "/"
+        data["health_status"] = data.get("health_status") or "200-399"
+        if not data.get("health_check") or data.get("site_type") != Site.TYPE_PROXY:
+            return
+        for name, (low, high) in self.HEALTH_LIMITS.items():
+            value = data.get(name)
+            if value is None or not low <= value <= high:
+                self.add_error(name, f"From {low} to {high}.")
+        if data.get("health_check") == Site.HEALTH_HTTP:
+            self._field("health_path", validators.validate_health_path)
+            try:
+                validators.parse_status_ranges(data.get("health_status") or "")
+            except forms.ValidationError as e:
+                self.add_error("health_status", e)
+        interval, timeout = data.get("health_interval"), data.get("health_timeout")
+        if interval and timeout and timeout >= interval and "health_timeout" not in self.errors:
+            self.add_error("health_timeout", "Keep the timeout shorter than the interval.")
 
     def _clean_certificates(self, data):
         cert, key = (data.get("certificate_path") or "").strip(), (data.get("certificate_key_path") or "").strip()

@@ -578,3 +578,13 @@ def update_geoip_database():
         except Exception as e:  # tables missing before migrate, etc.
             done.append(f"{source.label}: skipped ({e})")
     return "; ".join(done) or "Nothing to update."
+
+
+@shared_task
+def check_backend_health():
+    """Probe the backends of sites with a health check whose interval has passed (runs every 5 seconds)."""
+    from wafinstaller.sites.health import check_due_sites
+    try:
+        return "; ".join(check_due_sites()) or "No change."
+    except Exception as e:  # columns missing before migrate, etc.
+        return f"skipped: {e}"

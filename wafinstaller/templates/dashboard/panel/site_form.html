@@ -68,6 +68,39 @@
                                     {% include 'dashboard/panel/_site_field.html' with field=form.preserve_host %}
                                     {% include 'dashboard/panel/_site_field.html' with field=form.websocket %}
                                     {% include 'dashboard/panel/_site_field.html' with field=form.proxy_timeout %}
+                                    <div class="border rounded p-3 mb-3" id="health">
+                                        {% include 'dashboard/panel/_site_field.html' with field=form.health_check %}
+                                        <div id="health-options">
+                                            <div class="form-row" data-health="http">
+                                                <div class="col-md-8">{% include 'dashboard/panel/_site_field.html' with field=form.health_path %}</div>
+                                                <div class="col-md-4">{% include 'dashboard/panel/_site_field.html' with field=form.health_status %}</div>
+                                            </div>
+                                            <div class="form-row">
+                                                <div class="col-6 col-md-3">{% include 'dashboard/panel/_site_field.html' with field=form.health_interval %}</div>
+                                                <div class="col-6 col-md-3">{% include 'dashboard/panel/_site_field.html' with field=form.health_timeout %}</div>
+                                                <div class="col-6 col-md-3">{% include 'dashboard/panel/_site_field.html' with field=form.health_fails %}</div>
+                                                <div class="col-6 col-md-3">{% include 'dashboard/panel/_site_field.html' with field=form.health_passes %}</div>
+                                            </div>
+                                            {% if site and site.pk and site.health_enabled %}
+                                                <table class="table table-sm table-bordered mb-2">
+                                                    <thead class="thead-light"><tr><th>Server</th><th>Status</th><th>Last probe</th></tr></thead>
+                                                    <tbody>
+                                                    {% for url, st in site.health_rows %}
+                                                        <tr>
+                                                            <td><code>{{ url }}</code></td>
+                                                            <td>{% if st.up %}<span class="badge badge-success">Up</span>
+                                                                {% elif st.up is False %}<span class="badge badge-danger">Down</span>
+                                                                {% else %}<span class="badge badge-secondary">Checking</span>{% endif %}
+                                                                {% if st.fails %}<small class="text-muted">{{ st.fails }} failed in a row</small>{% endif %}</td>
+                                                            <td><small>{{ st.detail|default:"-" }}</small></td>
+                                                        </tr>
+                                                    {% endfor %}
+                                                    </tbody>
+                                                </table>
+                                                <button type="submit" form="health-now" class="btn btn-sm btn-outline-primary">Check now</button>
+                                            {% endif %}
+                                        </div>
+                                    </div>
                                 </div>
                                 <div data-site-type="static">
                                     {% include 'dashboard/panel/_site_field.html' with field=form.static_root %}
@@ -215,6 +248,9 @@
                     {% csrf_token %}
                     <button type="submit" class="btn btn-sm btn-outline-danger">Delete site</button>
                 </form>
+                    {% if site and site.pk %}
+                        <form id="health-now" method="post" action="{% url 'wafinstaller:site_health' site.pk %}">{% csrf_token %}</form>
+                    {% endif %}
             {% endif %}
         </div>
     </div>
@@ -247,6 +283,19 @@
         })();
 
         // Backend group editor: rows <-> the backends textarea (one server per line).
+        (function () {
+            var mode = document.getElementById('id_health_check');
+            var box = document.getElementById('health-options');
+            if (!mode || !box) { return; }
+            function sync() {
+                box.style.display = mode.value ? '' : 'none';
+                box.querySelectorAll('[data-health="http"]').forEach(function (el) {
+                    el.style.display = mode.value === 'http' ? '' : 'none';
+                });
+            }
+            mode.addEventListener('change', sync);
+            sync();
+        })();
         (function () {
             var text = document.getElementById('id_backends');
             var rows = document.getElementById('backends-rows');

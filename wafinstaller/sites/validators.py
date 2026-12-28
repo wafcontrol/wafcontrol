@@ -8,7 +8,7 @@ import ipaddress
 import os
 import re
 from dataclasses import dataclass
-from typing import List, Tuple
+from typing import List, Set, Tuple
 from urllib.parse import urlsplit
 
 from django.core.exceptions import ValidationError
@@ -451,3 +451,28 @@ def validate_client_ip(header: str, proxies_text: str) -> List[str]:
     if len(proxies) > MAX_TRUSTED_PROXIES:
         raise ValidationError(f"Trusted proxies: at most {MAX_TRUSTED_PROXIES} entries.")
     return proxies
+
+
+# ---------------------------------------------------------------- health check
+
+def parse_status_ranges(text: str) -> Set[int]:
+    """`200-399, 401` -> the set of HTTP status codes; raises ValidationError on bad input."""
+    codes: Set[int] = set()
+    for part in (text or "").replace(",", " ").split():
+        low, _, high = part.partition("-")
+        if not low.isdigit() or (high and not high.isdigit()):
+            raise ValidationError(f"'{part}': use status codes like 200 or ranges like 200-399.")
+        a, b = int(low), int(high or low)
+        if not 100 <= a <= b <= 599:
+            raise ValidationError(f"'{part}': status codes go from 100 to 599.")
+        codes.update(range(a, b + 1))
+    if not codes:
+        raise ValidationError("Enter the status codes that mean healthy, e.g. 200-399.")
+    return codes
+
+
+def validate_health_path(value: str) -> str:
+    value = (value or "/").strip()
+    if not value.startswith("/") or any(c.isspace() or ord(c) < 32 for c in value) or len(value) > 255:
+        raise ValidationError("The path starts with / and has no spaces, e.g. /health or /status?full=0.")
+    return value

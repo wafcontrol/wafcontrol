@@ -42,6 +42,11 @@
   - The lists page shows which managed sites use each list and the feed status, and can be filtered.
   - Check an IP: an address's country, the lists that contain it and, for each managed site, whether it is
     allowed or which list blocks it.
+  - Backend health check (optional, per site): TCP connect or an HTTP request to a path with expected status
+    codes, every N seconds. After N failures in a row a server is written as `down` in the site's upstream and
+    nginx is reloaded; after N successes it comes back. If every server fails, none is taken out. Status per
+    server on the site page (with "Check now") and in the Sites list. Runs in the `check_backend_health`
+    task (celery beat, every 5 seconds; each site keeps its own interval).
   - GeoIP databases: choose the active database among MaxMind GeoLite2-Country (bundled), MaxMind
     GeoLite2-City and IP2Location LITE (DB1 to DB11, BIN, IPv4 and IPv6). The active one is used for Geo lists,
     the attack log and Check an IP; city-level databases also give the region and city, now stored with each

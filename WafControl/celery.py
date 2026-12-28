@@ -38,6 +38,12 @@ app.conf.beat_schedule = {
         'task': 'wafinstaller.tasks.refresh_ip_list_feeds',
         'schedule': crontab(hour='*/6', minute=23),
     },
+    # Each site has its own interval (5 s or more); the task only probes the sites that are due.
+    'check-backend-health-every-5-seconds': {
+        'task': 'wafinstaller.tasks.check_backend_health',
+        'schedule': 5.0,
+        'options': {'expires': 4},
+    },
     'renew-site-certificates-daily': {
         'task': 'wafinstaller.tasks.renew_site_certificates',
         'schedule': crontab(hour=4, minute=17),

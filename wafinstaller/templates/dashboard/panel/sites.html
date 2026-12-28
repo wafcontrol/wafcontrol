@@ -60,7 +60,14 @@ python manage.py migrate</pre>
                                             <td>{% for d in s.domain_list %}<div class="text-nowrap">{{ d }}</div>{% endfor %}</td>
                                             <td>
                                                 {% if s.site_type == 'proxy' %}
-                                                    {% for b in s.backend_list %}<div class="text-nowrap"><code>{{ b }}</code></div>{% endfor %}
+                                                    {% if s.health_enabled %}
+                                                        {% for url, st in s.health_rows %}<div class="text-nowrap">
+                                                            <span class="badge {% if st.up %}badge-success{% elif st.up is False %}badge-danger{% else %}badge-secondary{% endif %}"
+                                                                  title="{% if st.up %}Up{% elif st.up is False %}Down{% else %}Checking{% endif %}{% if st.detail %}: {{ st.detail }}{% endif %}">&nbsp;</span>
+                                                            <code>{{ url }}</code></div>{% endfor %}
+                                                    {% else %}
+                                                        {% for b in s.backend_list %}<div class="text-nowrap"><code>{{ b }}</code></div>{% endfor %}
+                                                    {% endif %}
                                                     {% if s.backend_list|length > 1 %}<small class="text-muted">{{ s.get_lb_method_display }}</small>{% endif %}
                                                 {% elif s.site_type == 'static' %}
                                                     <span class="text-muted">files</span> <code>{{ s.static_root }}</code>

@@ -231,6 +231,22 @@ class Site(models.Model):
     preserve_host = models.BooleanField(default=True)
     websocket = models.BooleanField(default=False)
     proxy_timeout = models.PositiveIntegerField(default=60)
+    # Optional active health check of the backends, run by WafControl (open-source nginx has none):
+    # a failing server is marked `down` in the upstream until it answers again.
+    HEALTH_OFF = ""
+    HEALTH_TCP = "tcp"
+    HEALTH_HTTP = "http"
+    HEALTH_CHOICES = [(HEALTH_OFF, "Off"), (HEALTH_TCP, "TCP: the port accepts connections"),
+                      (HEALTH_HTTP, "HTTP: a page answers with an expected status")]
+    health_check = models.CharField(max_length=4, blank=True, default=HEALTH_OFF, choices=HEALTH_CHOICES)
+    health_path = models.CharField(max_length=255, blank=True, default="/")
+    health_status = models.CharField(max_length=64, blank=True, default="200-399")
+    health_interval = models.PositiveIntegerField(default=10)
+    health_timeout = models.PositiveIntegerField(default=3)
+    health_fails = models.PositiveIntegerField(default=3)
+    health_passes = models.PositiveIntegerField(default=2)
+    # {backend URL: {"up": bool, "fails": n, "passes": n, "detail": str, "at": iso}, "_at": iso of the last run}
+    health_state = models.JSONField(default=dict, blank=True)
     static_root = models.CharField(max_length=255, blank=True)
     redirect_to = models.CharField(max_length=2048, blank=True)
     redirect_keep_path = models.BooleanField(default=True)
@@ -283,6 +299,16 @@ class Site(models.Model):
     def backend_list(self):
         """Backend URLs, without their options."""
         return [line.split()[0] for line in self.backends.splitlines() if line.strip()]
+
+    @property
+    def health_enabled(self):
+        return self.site_type == self.TYPE_PROXY and self.health_check != self.HEALTH_OFF
+
+    @property
+    def health_rows(self):
+        """[(url, state dict or None)] for each backend, for the pages."""
+        state = self.health_state or {}
+        return [(url, state.get(url)) for url in self.backend_list]
 
     @property
     def http_ports(self):

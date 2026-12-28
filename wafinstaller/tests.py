@@ -284,6 +284,82 @@ class _TempNginxMixin:
         return os.path.join(self.conf_dir, f"wafc-site-{name}.conf")
 
 
+class BackendHealthTests(TestCase):
+
+    def make(self, **extra):
+        values = dict(name="api", domains="api.example.com", health_check=Site.HEALTH_TCP, health_fails=2,
+                      health_passes=2, backends="http://10.0.0.1:8080\nhttp://10.0.0.2:8080\nhttp://10.0.0.3:8080 backup")
+        values.update(extra)
+        return Site.objects.create(**values)
+
+    def run_probe(self, site, results):
+        from wafinstaller.sites.health import BackendHealth, ProbeResult
+        health = BackendHealth(site)
+        site.health_state = health.record({u: ProbeResult(ok, "x") for u, ok in results.items()})
+        return health.down_urls()
+
+    def test_down_after_fails_and_back_after_passes(self):
+        site = self.make()
+        a, b = "http://10.0.0.1:8080", "http://10.0.0.2:8080"
+        self.assertEqual(self.run_probe(site, {a: True, b: False}), set())       # 1 failure: still in
+        self.assertEqual(self.run_probe(site, {a: True, b: False}), {b})         # 2 in a row: down
+        self.assertEqual(self.run_probe(site, {a: True, b: True}), {b})          # 1 success: still down
+        self.assertEqual(self.run_probe(site, {a: True, b: True}), set())        # 2 in a row: back
+
+    def test_never_all_down_and_rendered(self):
+        site = self.make()
+        a, b, c = "http://10.0.0.1:8080", "http://10.0.0.2:8080", "http://10.0.0.3:8080"
+        for _ in range(2):
+            down = self.run_probe(site, {a: False, b: True, c: True})
+        self.assertEqual(down, {a})
+        conf = NginxSiteRenderer().render(site, [])
+        self.assertIn("server 10.0.0.1:8080 down;", conf)
+        self.assertIn("server 10.0.0.2:8080;", conf)
+        for _ in range(2):
+            down = self.run_probe(site, {a: False, b: False, c: False})
+        self.assertEqual(down, set())  # every server failing: none taken out
+        site.health_check = Site.HEALTH_OFF
+        self.assertEqual(self.run_probe(site, {a: False}), set())
+
+    def test_real_probes(self):
+        import socket
+        from wafinstaller.sites.health import BackendProbe
+        from wafinstaller.sites.validators import parse_backend
+        listener = socket.socket()
+        listener.bind(("127.0.0.1", 0))
+        listener.listen(1)
+        self.addCleanup(listener.close)
+        port = listener.getsockname()[1]
+        site = self.make(health_timeout=1)
+        self.assertTrue(BackendProbe(site).run(parse_backend(f"http://127.0.0.1:{port}")).ok)
+        listener.close()
+        self.assertFalse(BackendProbe(site).run(parse_backend(f"http://127.0.0.1:{port}")).ok)
+
+    def test_status_ranges_and_form(self):
+        self.assertEqual(validators.parse_status_ranges("200, 204-205"), {200, 204, 205})
+        for bad in ["", "abc", "99", "300-200", "200-700"]:
+            with self.assertRaises(ValidationError, msg=bad):
+                validators.parse_status_ranges(bad)
+        form = SiteForm(data=dict(SITE_FORM, health_check="http", health_path="no-slash", health_status="2xx",
+                                  health_interval=5, health_timeout=5, health_fails=3, health_passes=2))
+        self.assertFalse(form.is_valid())
+        self.assertEqual(set(form.errors), {"health_path", "health_status", "health_timeout"})
+        form = SiteForm(data=dict(SITE_FORM))  # health check off: fields not needed
+        self.assertTrue(form.is_valid(), form.errors)
+        self.assertEqual(form.cleaned_data["health_interval"], 10)
+
+    def test_due(self):
+        from datetime import timedelta
+        from django.utils import timezone
+        from wafinstaller.sites.health import BackendHealth
+        site = self.make(health_interval=30)
+        now = timezone.now()
+        self.assertTrue(BackendHealth(site).is_due(now))
+        site.health_state = {"_at": now.isoformat()}
+        self.assertFalse(BackendHealth(site).is_due(now + timedelta(seconds=10)))
+        self.assertTrue(BackendHealth(site).is_due(now + timedelta(seconds=30)))
+
+
 class SiteServiceTests(_TempNginxMixin, TestCase):
 
     def setUp(self):
