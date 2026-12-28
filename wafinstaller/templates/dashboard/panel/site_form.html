@@ -130,6 +130,16 @@
                                 <div data-site-type="static">
                                     {% include 'dashboard/panel/_site_field.html' with field=form.static_root %}
                                 </div>
+                                <div data-site-type-not="redirect">
+                                    {% include 'dashboard/panel/_site_field.html' with field=form.default_type %}
+                                    <datalist id="mime-types">
+                                        <option value="text/html">Web pages</option>
+                                        <option value="text/plain">Plain text</option>
+                                        <option value="text/plain; charset=utf-8">Plain text, UTF-8</option>
+                                        <option value="application/json">JSON</option>
+                                        <option value="application/octet-stream">Download (nginx's usual default)</option>
+                                    </datalist>
+                                </div>
                                 <div data-site-type="redirect">
                                     {% include 'dashboard/panel/_site_field.html' with field=form.redirect_to %}
                                     {% include 'dashboard/panel/_site_field.html' with field=form.redirect_keep_path %}
@@ -518,6 +528,9 @@
             function sync() {
                 document.querySelectorAll('[data-site-type]').forEach(function (el) {
                     el.style.display = el.getAttribute('data-site-type') === type.value ? '' : 'none';
+                });
+                document.querySelectorAll('[data-site-type-not]').forEach(function (el) {
+                    el.style.display = el.getAttribute('data-site-type-not') === type.value ? 'none' : '';
                 });
                 document.querySelectorAll('[data-tls]').forEach(function (el) {
                     el.style.display = tls.value !== 'none' ? '' : 'none';

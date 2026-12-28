@@ -656,3 +656,18 @@ def validate_antibot(site) -> None:
     for p in text_lines(site.antibot_exempt_paths):
         validate_url_path(p, "Exempt path")
     parse_networks(site.antibot_exempt_ips, "Exempt IPs")
+
+
+MIME_RE = re.compile(r"^[a-z0-9][a-z0-9!#$&^_.+-]{0,62}/[a-z0-9][a-z0-9!#$&^_.+-]{0,62}$")
+MIME_PARAM_RE = re.compile(r"^charset=[a-z0-9_-]{1,40}$")
+
+
+def validate_mime_type(value: str) -> str:
+    """`type/subtype`, optionally `; charset=...`, as nginx's default_type takes it."""
+    value = (value or "").strip().lower()
+    if not value:
+        return ""
+    main, _, param = (p.strip() for p in value.partition(";"))
+    if not MIME_RE.match(main) or (param and not MIME_PARAM_RE.match(param)):
+        raise ValidationError(f"'{value}' is not a content type, e.g. text/html or text/plain; charset=utf-8.")
+    return f"{main}; {param}" if param else main

@@ -18,7 +18,7 @@ class SiteForm(forms.ModelForm):
             "backends", "lb_method", "preserve_host", "websocket", "proxy_timeout",
             "health_check", "health_path", "health_status", "health_interval", "health_timeout",
             "health_fails", "health_passes",
-            "static_root", "redirect_to", "redirect_keep_path",
+            "static_root", "default_type", "redirect_to", "redirect_keep_path",
             "tls_mode", "certificate_path", "certificate_key_path", "force_https",
             "waf_mode", "ip_lists", "client_ip_header", "trusted_proxies", "max_body_mb", "custom_snippet",
             "rate_limit", "rate_burst", "conn_limit", "rate_rules",
@@ -36,6 +36,7 @@ class SiteForm(forms.ModelForm):
             "backends": "Backend servers", "lb_method": "Load balancing", "preserve_host": "Send the visitor's Host header to the backend",
             "websocket": "Allow WebSocket connections", "proxy_timeout": "Backend timeout (seconds)",
             "static_root": "Folder to serve", "redirect_to": "Redirect to",
+            "default_type": "Default content type",
             "redirect_keep_path": "Keep the path and query (/page?x=1)",
             "tls_mode": "HTTPS certificate",
             "certificate_path": "Certificate file (full chain)", "certificate_key_path": "Private key file",
@@ -109,6 +110,9 @@ class SiteForm(forms.ModelForm):
                             "or <code>*</code> for any. Empty = CORS off.",
             "mtls_ca": "Only browsers or clients with a certificate signed by this CA get in.",
             "mtls_path": "E.g. <code>/admin</code>. Empty = the whole site.",
+            "default_type": "Sent for files whose extension nginx does not know (nginx's <code>default_type</code>). "
+                            "Empty = the value in <code>nginx.conf</code>, usually <code>application/octet-stream</code>, "
+                            "which makes browsers download the file.",
             "http2": "Faster pages over one connection. Plain HTTP ports stay HTTP/1.1.",
             "antibot": "Visitors pass a check once before they reach the site; bots and scripts without a browser "
                        "stop there. Search engines are stopped too, so exempt public paths if you need them indexed.",
@@ -147,6 +151,8 @@ class SiteForm(forms.ModelForm):
             "antibot_exempt_paths": forms.Textarea(attrs={"rows": 2, "spellcheck": "false", "style": "font-family: monospace;",
                                                           "placeholder": "/api/"}),
             "antibot_exempt_ips": forms.Textarea(attrs={"rows": 2, "spellcheck": "false", "style": "font-family: monospace;"}),
+            "default_type": forms.TextInput(attrs={"list": "mime-types", "spellcheck": "false",
+                                                   "placeholder": "From nginx.conf", "style": "font-family: monospace;"}),
             "trusted_proxies": forms.Textarea(attrs={"rows": 3, "spellcheck": "false", "style": "font-family: monospace;",
                                                      "placeholder": "10.0.0.0/8\n192.0.2.10"}),
         }
@@ -246,6 +252,7 @@ class SiteForm(forms.ModelForm):
             self._field("static_root", validators.validate_static_root, required="Enter the folder to serve.")
         elif site_type == Site.TYPE_REDIRECT:
             self._field("redirect_to", validators.validate_redirect_url, required="Enter the URL to redirect to.")
+        self._field("default_type", validators.validate_mime_type)
 
         tls_mode = data.get("tls_mode")
         if tls_mode == Site.TLS_FILES:

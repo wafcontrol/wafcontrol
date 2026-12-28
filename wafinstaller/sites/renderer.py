@@ -117,6 +117,8 @@ class NginxSiteRenderer(SiteRenderer):
             if part:
                 body += [""] + part
         body += ["", f"client_max_body_size {site.max_body_mb}m;"]
+        if site.default_type and site.site_type != site.TYPE_REDIRECT:
+            body.append(f'default_type "{site.default_type}";  # files nginx has no type for')
         if site.custom_snippet.strip():
             body += ["", CUSTOM_BEGIN, *site.custom_snippet.strip().splitlines(), CUSTOM_END]
         if serves_acme:
@@ -507,6 +509,7 @@ class NginxSiteRenderer(SiteRenderer):
             if set(site.http_ports) & set(site.https_ports if site.has_tls else []):
                 raise validators.ValidationError("A port cannot be both HTTP and SSL.")
             validators.validate_snippet(site.custom_snippet)
+            validators.validate_mime_type(site.default_type)
             validators.validate_client_ip(site.client_ip_header, site.trusted_proxies)
             validators.parse_rate_rules(site.rate_rules)
             validators.parse_cors_origins(site.cors_origins)

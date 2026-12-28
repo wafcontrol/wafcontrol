@@ -250,6 +250,7 @@ class Site(models.Model):
     # {backend URL: {"up": bool, "fails": n, "passes": n, "detail": str, "at": iso}, "_at": iso of the last run}
     health_state = models.JSONField(default=dict, blank=True)
     static_root = models.CharField(max_length=255, blank=True)
+    default_type = models.CharField(max_length=100, blank=True, default="")  # empty: from nginx.conf
     redirect_to = models.CharField(max_length=2048, blank=True)
     redirect_keep_path = models.BooleanField(default=True)
 

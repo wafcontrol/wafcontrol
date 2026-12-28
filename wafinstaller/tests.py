@@ -1282,3 +1282,31 @@ class AntibotTests(_TempNginxMixin, TestCase):
         self.assertIn("http2 on;", conf)
         self.site.http2 = False
         self.assertNotIn("http2", NginxSiteRenderer().render(self.site, []))
+
+
+class DefaultTypeTests(TestCase):
+    """Per-site default_type for files nginx has no type for."""
+
+    def test_validator(self):
+        self.assertEqual(validators.validate_mime_type(" Text/HTML "), "text/html")
+        self.assertEqual(validators.validate_mime_type("text/plain;charset=UTF-8"), "text/plain; charset=utf-8")
+        self.assertEqual(validators.validate_mime_type(""), "")
+        for bad in ("html", 'text/html"; return 200', "text/html; evil", "a b/c", "text/plain; charset=utf-8; x=1"):
+            with self.assertRaises(validators.ValidationError):
+                validators.validate_mime_type(bad)
+
+    def test_render(self):
+        site = Site(name="files", domains="files.example.com", site_type=Site.TYPE_STATIC, static_root="/srv/www",
+                    default_type="text/plain; charset=utf-8")
+        conf = NginxSiteRenderer().render(site, [])
+        self.assertIn('default_type "text/plain; charset=utf-8";', conf)
+        site.default_type = ""
+        self.assertNotIn("default_type", NginxSiteRenderer().render(site, []))
+
+    def test_form(self):
+        form = SiteForm(data=dict(SITE_FORM, default_type="not a type"))
+        self.assertFalse(form.is_valid())
+        self.assertIn("default_type", form.errors)
+        form = SiteForm(data=dict(SITE_FORM, default_type="Application/JSON"))
+        self.assertTrue(form.is_valid(), form.errors)
+        self.assertEqual(form.cleaned_data["default_type"], "application/json")

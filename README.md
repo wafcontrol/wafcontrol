@@ -66,7 +66,7 @@ See [CHANGELOG.md](./CHANGELOG.md) for what changed and any extra steps for each
 - **Managed Sites** (nginx): put a website behind the WAF by filling in a form, without writing nginx config.  
   - **Sites page**: every site with its backends, HTTPS status, WAF mode, the protections it uses, and its requests and attacks in the last 24 hours. Sites that need attention (certificate about to expire, file changed outside the panel) are counted at the top.  
   - **Site page in tabs**: General, Protection, Security, Pages & CORS, Advanced. Each tab shows how many options are on and opens by itself when it has an error.  
-  - **What a site serves**: a reverse proxy, static files or a redirect, on one or more ports, each marked SSL or not.  
+  - **What a site serves**: a reverse proxy, static files or a redirect, on one or more ports, each marked SSL or not, and the default content type for files nginx has no type for.  
   - **Load balancing**: a group of backend servers with weights, failure limits and backup servers, spread by round robin, least connections, IP hash, URL hash or random.  
   - **Backend health check** (optional): TCP or HTTP probes; a failing server is taken out of the group until it recovers.  
   - **HTTPS**: Let's Encrypt (requested when you apply, renewed automatically), your own certificate files, or a self-signed certificate. HTTP/2 on the SSL ports.  

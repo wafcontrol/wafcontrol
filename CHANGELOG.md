@@ -49,6 +49,8 @@
     exempt paths (APIs, webhooks) and exempt IPs, difficulty, how long a pass lasts.
     The panel must be reachable from nginx: `WAFCONTROL_ANTIBOT_UPSTREAM` (default
     `http://unix:/run/wafcontrol/gunicorn.sock`, the installer's socket).
+  - Default content type per site (nginx's `default_type`), for files whose extension nginx does not know,
+    e.g. `text/plain; charset=utf-8` instead of `application/octet-stream`, which makes browsers download them.
   - HTTP/2 per site on the SSL ports (on by default for new sites); `http2 on;` on nginx 1.25.1+, the
     `listen ... http2` option on older nginx.
   - Sites page: summary cards (sites, HTTPS, requests, attacks, banned IPs, sites that need attention), search,
