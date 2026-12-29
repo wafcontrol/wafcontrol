@@ -124,14 +124,15 @@ class SyslogConfigForm(_BootstrapFormMixin, forms.Form):
 class IpListForm(_BootstrapFormMixin, forms.ModelForm):
     class Meta:
         model = IpList
-        fields = ["name", "kind", "action", "description", "countries", "entries"]
+        fields = ["name", "kind", "action", "description", "countries", "entries", "source_url"]
         widgets = {
             "entries": forms.Textarea(attrs={
                 "rows": 10, "spellcheck": "false", "style": "font-family: monospace;",
                 "placeholder": "192.168.1.10\n10.0.0.0/8      # office VPN\n2001:db8::/32",
             }),
         }
-        labels = {"kind": "List type", "entries": "IP addresses / CIDR ranges"}
+        labels = {"kind": "List type", "entries": "IP addresses / CIDR ranges",
+                  "source_url": "Feed URL (optional)"}
         help_texts = {
             "name": "Used as the include file name. Lowercase letters, digits, '-' and '_'.",
         }
@@ -142,6 +143,7 @@ class IpListForm(_BootstrapFormMixin, forms.ModelForm):
 
     def __init__(self, *args, country_names=None, **kwargs):
         super().__init__(*args, **kwargs)
+        self.notes = []  # shown after a successful save
         names = country_names or {}
         self.fields["countries"].choices = sorted(names.items(), key=lambda kv: kv[1])
         self.geo_available = bool(names)
@@ -154,12 +156,51 @@ class IpListForm(_BootstrapFormMixin, forms.ModelForm):
         self._apply_bootstrap()
         self.fields["countries"].widget.attrs["class"] = "form-check-input"
 
+    import_file = forms.FileField(
+        required=False, label="Import from a file (optional)",
+        help_text="A text file with one IP or CIDR per line (max 2 MB). Its entries are added to the list above.")
+
+    MAX_IMPORT_BYTES = 2 * 1024 * 1024
+
     def clean_entries(self):
-        from wafinstaller.helper.ip_lists import normalize_entries, parse_entries
-        entries, errors = parse_entries(self.cleaned_data.get("entries", ""))
+        from wafinstaller.helper.ip_lists import drop_covered, normalize_entries, parse_entries
+        text = self.cleaned_data.get("entries", "")
+        upload = self.files.get("import_file") if self.files else None
+        if upload:
+            if upload.size > self.MAX_IMPORT_BYTES:
+                raise forms.ValidationError("The import file is larger than 2 MB.")
+            try:
+                imported = upload.read().decode("utf-8")
+            except UnicodeDecodeError:
+                raise forms.ValidationError("The import file must be a UTF-8 text file.")
+            # Accept "ip ; comment" (common in public lists) as a comment too.
+            imported = "\n".join(line.replace(";", "#", 1) for line in imported.splitlines())
+            text = f"{text}\n{imported}" if text.strip() else imported
+            self.notes.append(f"Imported {upload.name}.")
+        entries, errors = parse_entries(text)
         if errors:
-            raise forms.ValidationError(errors)
+            raise forms.ValidationError(errors[:20] + ([f"... and {len(errors) - 20} more."] if len(errors) > 20 else []))
+        entries, dropped = drop_covered(entries)
+        if dropped:
+            sample = ", ".join(f"{ip} (in {parent})" for ip, parent in dropped[:5])
+            more = f" and {len(dropped) - 5} more" if len(dropped) > 5 else ""
+            count = "1 entry" if len(dropped) == 1 else f"{len(dropped)} entries"
+            self.notes.append(f"Removed {count} already covered by a wider range: {sample}{more}.")
         return normalize_entries(entries)
+
+    def clean_source_url(self):
+        from wafinstaller.helper.ip_feeds import IpFeed, IpFeedError
+        url = (self.cleaned_data.get("source_url") or "").strip()
+        if not url:
+            return ""
+        try:
+            return IpFeed.validate_url(url)
+        except IpFeedError as e:
+            raise forms.ValidationError(str(e))
+
+    @property
+    def feed_changed(self):
+        return "source_url" in self.changed_data and bool(self.cleaned_data.get("source_url"))
 
     def clean_countries(self):
         return ",".join(sorted(set(self.cleaned_data.get("countries") or [])))
@@ -177,6 +218,7 @@ class IpListForm(_BootstrapFormMixin, forms.ModelForm):
                 | IpList.objects.filter(kind=IpList.KIND_GEO, name=name.replace("_", "-"))
             if name and twin.exclude(pk=self.instance.pk).exclude(name=name).exists():
                 self.add_error("name", "A geo list with the same name (differing only by '-'/'_') exists.")
+            data["source_url"] = ""
         else:
             data["countries"] = ""
         return data

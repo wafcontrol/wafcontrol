@@ -1,0 +1,719 @@
+{% extends 'dashboard/main/main.html' %}
+{% block title %}{% if is_new %}New Site{% else %}Site {{ site.name }}{% endif %} - Owasp Wafcontrol{% endblock %}
+
+{% block content %}
+    <div id="content-page" class="content-page">
+        <div class="container-fluid">
+            {% for message in messages %}
+                <div class="alert alert-{% if message.tags == 'error' %}danger{% else %}{{ message.tags }}{% endif %}"
+                     style="white-space: pre-wrap;">{{ message }}</div>
+            {% endfor %}
+            {% if not nginx_installed %}
+                <div class="alert alert-warning">Nginx is not installed on this server: the site cannot be applied.</div>
+            {% endif %}
+
+            <div class="iq-card site-head">
+                <div class="iq-card-body d-flex flex-wrap align-items-center justify-content-between py-3">
+                    <div class="mb-1">
+                        <a href="{% url 'wafinstaller:sites' %}" class="small text-muted">&larr; Sites</a>
+                        <h4 class="mb-0">{% if is_new %}New site{% else %}{{ site.name }}
+                            <small class="text-muted">{{ site.primary_domain }}</small>
+                            {% if not site.enabled %}<span class="badge badge-secondary align-middle">disabled</span>{% endif %}
+                            {% if preview.drifted %}<span class="badge badge-warning align-middle">edited outside</span>{% endif %}
+                        {% endif %}</h4>
+                    </div>
+                    {% if site and site.pk %}
+                        <div class="mb-1">
+                            <a href="{% url 'wafinstaller:site_traffic' site.pk %}" class="btn btn-sm btn-outline-primary">Traffic</a>
+                            <a href="{% url 'wafinstaller:waf_attacks' %}?host={{ site.primary_domain|urlencode }}" class="btn btn-sm btn-outline-primary">Attacks</a>
+                        </div>
+                    {% endif %}
+                </div>
+            </div>
+            <form method="post" novalidate id="siteForm">
+                {% csrf_token %}
+                {% for error in form.non_field_errors %}<div class="alert alert-danger">{{ error }}</div>{% endfor %}
+                <div class="row">
+                    <div class="col-xl-7">
+                        <ul class="site-tabs" role="tablist">
+                            <li><a href="#tab-general" data-tab="general">General <span class="tab-note" data-note="general"></span></a></li>
+                            <li><a href="#tab-protection" data-tab="protection">Protection <span class="tab-note" data-note="protection"></span></a></li>
+                            <li><a href="#tab-security" data-tab="security">Security <span class="tab-note" data-note="security"></span></a></li>
+                            <li><a href="#tab-pages" data-tab="pages">Pages &amp; CORS <span class="tab-note" data-note="pages"></span></a></li>
+                            <li><a href="#tab-advanced" data-tab="advanced">Advanced <span class="tab-note" data-note="advanced"></span></a></li>
+                        </ul>
+                        <div class="site-pane" data-pane="general">
+                        <div class="iq-card">
+                            <div class="iq-card-header">
+                                <div class="iq-header-title"><h4 class="card-title">Domain and type</h4></div>
+                            </div>
+                            <div class="iq-card-body">
+                                {% include 'dashboard/panel/_site_field.html' with field=form.name %}
+                                {% include 'dashboard/panel/_site_field.html' with field=form.domains %}
+                                {% include 'dashboard/panel/_site_field.html' with field=form.site_type %}
+                                {% include 'dashboard/panel/_site_field.html' with field=form.enabled %}
+                            </div>
+                        </div>
+
+                        <div class="iq-card">
+                            <div class="iq-card-header"><div class="iq-header-title"><h4 class="card-title">What the site serves</h4></div></div>
+                            <div class="iq-card-body">
+                                <div data-site-type="proxy">
+                                    <div class="form-group">
+                                        <label class="d-flex justify-content-between align-items-center">
+                                            <span>{{ form.backends.label }}</span>
+                                            <a href="#" class="small" id="backends-as-text">Edit as text</a>
+                                        </label>
+                                        <div class="table-responsive" id="backends-editor">
+                                            <table class="table table-sm table-bordered mb-2">
+                                                <thead class="thead-light">
+                                                    <tr>
+                                                        <th style="min-width: 220px;">Server address</th>
+                                                        <th style="width: 90px;">Weight</th>
+                                                        <th style="width: 95px;">Max fails</th>
+                                                        <th style="width: 120px;">Fail timeout (s)</th>
+                                                        <th style="width: 130px;">Role</th>
+                                                        <th style="width: 44px;"></th>
+                                                    </tr>
+                                                </thead>
+                                                <tbody id="backends-rows"></tbody>
+                                            </table>
+                                            <button type="button" class="btn btn-sm btn-outline-primary" id="backend-add">+ Add server</button>
+                                        </div>
+                                        <div id="backends-text" style="display: none;">
+                                            {{ form.backends }}
+                                            <small class="form-text text-muted">One server per line: URL, then optional
+                                                <code>weight=3</code> <code>max_fails=2</code> <code>fail_timeout=10s</code>
+                                                and <code>backup</code> or <code>down</code>.</small>
+                                        </div>
+                                        <small class="form-text text-muted">{{ form.backends.help_text|safe }}</small>
+                                        {% for error in form.backends.errors %}<div class="text-danger small" style="white-space: pre-wrap;">{{ error }}</div>{% endfor %}
+                                    </div>
+                                    {% include 'dashboard/panel/_site_field.html' with field=form.lb_method %}
+                                    {% include 'dashboard/panel/_site_field.html' with field=form.preserve_host %}
+                                    {% include 'dashboard/panel/_site_field.html' with field=form.websocket %}
+                                    {% include 'dashboard/panel/_site_field.html' with field=form.proxy_timeout %}
+                                    <div class="border rounded p-3 mb-3" id="health">
+                                        {% include 'dashboard/panel/_site_field.html' with field=form.health_check %}
+                                        <div id="health-options">
+                                            <div class="form-row" data-health="http">
+                                                <div class="col-md-8">{% include 'dashboard/panel/_site_field.html' with field=form.health_path %}</div>
+                                                <div class="col-md-4">{% include 'dashboard/panel/_site_field.html' with field=form.health_status %}</div>
+                                            </div>
+                                            <div class="form-row">
+                                                <div class="col-6 col-md-3">{% include 'dashboard/panel/_site_field.html' with field=form.health_interval %}</div>
+                                                <div class="col-6 col-md-3">{% include 'dashboard/panel/_site_field.html' with field=form.health_timeout %}</div>
+                                                <div class="col-6 col-md-3">{% include 'dashboard/panel/_site_field.html' with field=form.health_fails %}</div>
+                                                <div class="col-6 col-md-3">{% include 'dashboard/panel/_site_field.html' with field=form.health_passes %}</div>
+                                            </div>
+                                            {% if site and site.pk and site.health_enabled %}
+                                                <table class="table table-sm table-bordered mb-2">
+                                                    <thead class="thead-light"><tr><th>Server</th><th>Status</th><th>Last probe</th></tr></thead>
+                                                    <tbody>
+                                                    {% for url, st in site.health_rows %}
+                                                        <tr>
+                                                            <td><code>{{ url }}</code></td>
+                                                            <td>{% if st.up %}<span class="badge badge-success">Up</span>
+                                                                {% elif st.up is False %}<span class="badge badge-danger">Down</span>
+                                                                {% else %}<span class="badge badge-secondary">Checking</span>{% endif %}
+                                                                {% if st.fails %}<small class="text-muted">{{ st.fails }} failed in a row</small>{% endif %}</td>
+                                                            <td><small>{{ st.detail|default:"-" }}</small></td>
+                                                        </tr>
+                                                    {% endfor %}
+                                                    </tbody>
+                                                </table>
+                                                <button type="submit" form="health-now" class="btn btn-sm btn-outline-primary">Check now</button>
+                                            {% endif %}
+                                        </div>
+                                    </div>
+                                </div>
+                                <div data-site-type="static">
+                                    {% include 'dashboard/panel/_site_field.html' with field=form.static_root %}
+                                </div>
+                                <div data-site-type-not="redirect">
+                                    {% include 'dashboard/panel/_site_field.html' with field=form.default_type %}
+                                    <datalist id="mime-types">
+                                        <option value="text/html">Web pages</option>
+                                        <option value="text/plain">Plain text</option>
+                                        <option value="text/plain; charset=utf-8">Plain text, UTF-8</option>
+                                        <option value="application/json">JSON</option>
+                                        <option value="application/octet-stream">Download (nginx's usual default)</option>
+                                    </datalist>
+                                </div>
+                                <div data-site-type="redirect">
+                                    {% include 'dashboard/panel/_site_field.html' with field=form.redirect_to %}
+                                    {% include 'dashboard/panel/_site_field.html' with field=form.redirect_keep_path %}
+                                </div>
+                            </div>
+                        </div>
+
+                        <div class="iq-card">
+                            <div class="iq-card-header"><div class="iq-header-title"><h4 class="card-title">Ports and HTTPS</h4></div></div>
+                            <div class="iq-card-body">
+                                {% include 'dashboard/panel/_site_field.html' with field=form.tls_mode %}
+                                <div class="form-group">
+                                    <label>{{ form.listen_ports.label }}</label>
+                                    <table class="table table-sm table-bordered mb-2" style="max-width: 420px;">
+                                        <thead><tr><th>Port</th><th class="text-center" style="width: 90px;">SSL</th><th style="width: 50px;"></th></tr></thead>
+                                        <tbody id="ports-rows"></tbody>
+                                    </table>
+                                    <button type="button" class="btn btn-sm btn-outline-primary" id="port-add">+ Add port</button>
+                                    <div style="display: none;">{{ form.listen_ports }}</div>
+                                    <small class="form-text text-muted">{{ form.listen_ports.help_text }}</small>
+                                    <small class="form-text text-warning" id="ports-ssl-warning" style="display: none;">
+                                        SSL ports need a certificate: choose Let's Encrypt or your own files above.</small>
+                                    {% for error in form.listen_ports.errors %}<div class="text-danger small">{{ error }}</div>{% endfor %}
+                                </div>
+                                <div data-tls-mode="letsencrypt">
+                                    <p class="small text-muted">WafControl asks Let's Encrypt for a free certificate when
+                                        you apply, and renews it automatically every day it is due (30 days before it
+                                        expires). Every domain must point to this server, and port 80 must be reachable
+                                        from the internet.</p>
+                                    {% if cert_expires %}
+                                        <p class="small mb-2">Current certificate: valid until
+                                            <strong>{{ cert_expires|date:"Y-m-d" }}</strong>{% if cert_names %} for {{ cert_names|join:", " }}{% endif %}.</p>
+                                    {% endif %}
+                                    {% include 'dashboard/panel/_site_field.html' with field=form.acme_email %}
+                                </div>
+                                <div data-tls-mode="files">
+                                    {% include 'dashboard/panel/_site_field.html' with field=form.certificate_path %}
+                                    {% include 'dashboard/panel/_site_field.html' with field=form.certificate_key_path %}
+                                </div>
+                                <div data-tls>
+                                    {% include 'dashboard/panel/_site_field.html' with field=form.force_https %}
+                                    {% include 'dashboard/panel/_site_field.html' with field=form.http2 %}
+                                </div>
+                            </div>
+                        </div>
+
+                        </div>
+                        <div class="site-pane" data-pane="protection">
+                        <div class="iq-card">
+                            <div class="iq-card-header"><div class="iq-header-title"><h4 class="card-title">WAF and access</h4></div></div>
+                            <div class="iq-card-body">
+                                {% include 'dashboard/panel/_site_field.html' with field=form.waf_mode %}
+                                <div class="form-group">
+                                    <label>{{ form.ip_lists.label }}</label>
+                                    {% for choice in form.ip_lists %}
+                                        <div class="form-check">
+                                            {{ choice.tag }}
+                                            <label class="form-check-label" for="{{ choice.id_for_label }}">{{ choice.choice_label }}</label>
+                                        </div>
+                                    {% empty %}
+                                        <div class="text-muted small">No lists yet. <a href="{% url 'wafinstaller:ip_lists' %}">Create IP or Geo lists</a> to use them here.</div>
+                                    {% endfor %}
+                                    <small class="form-text text-muted">{{ form.ip_lists.help_text }}</small>
+                                    {% for error in form.ip_lists.errors %}<div class="text-danger small">{{ error }}</div>{% endfor %}
+                                </div>
+                                {% include 'dashboard/panel/_site_field.html' with field=form.client_ip_header %}
+                                <div id="trusted-proxies-box">
+                                    {% include 'dashboard/panel/_site_field.html' with field=form.trusted_proxies %}
+                                    <button type="button" class="btn btn-sm btn-outline-secondary mb-3" id="cloudflare-ranges"
+                                            title="Cloudflare's published ranges (cloudflare.com/ips)">Use Cloudflare's IP ranges</button>
+                                    {{ cloudflare_ranges|json_script:"cloudflare-ranges-data" }}
+                                </div>
+                                {% include 'dashboard/panel/_site_field.html' with field=form.max_body_mb %}
+                            </div>
+                        </div>
+
+                        <div class="iq-card" id="limits">
+                            <div class="iq-card-header"><div class="iq-header-title"><h4 class="card-title">Rate limits and automatic bans</h4></div></div>
+                            <div class="iq-card-body">
+                                <div class="form-row">
+                                    <div class="col-md-4">{% include 'dashboard/panel/_site_field.html' with field=form.rate_limit %}</div>
+                                    <div class="col-md-4">{% include 'dashboard/panel/_site_field.html' with field=form.rate_burst %}</div>
+                                    <div class="col-md-4">{% include 'dashboard/panel/_site_field.html' with field=form.conn_limit %}</div>
+                                </div>
+                                {% include 'dashboard/panel/_site_field.html' with field=form.rate_rules %}
+                                <hr>
+                                {% include 'dashboard/panel/_site_field.html' with field=form.bad_behavior %}
+                                <div id="bb-options">
+                                    {% include 'dashboard/panel/_site_field.html' with field=form.bb_statuses %}
+                                    <div class="form-row">
+                                        <div class="col-md-4">{% include 'dashboard/panel/_site_field.html' with field=form.bb_threshold %}</div>
+                                        <div class="col-md-4">{% include 'dashboard/panel/_site_field.html' with field=form.bb_period %}</div>
+                                        <div class="col-md-4">{% include 'dashboard/panel/_site_field.html' with field=form.bb_ban_time %}</div>
+                                    </div>
+                                    {% include 'dashboard/panel/_site_field.html' with field=form.bb_exempt %}
+                                    {% if site and site.pk and active_bans is not None %}
+                                        <label>Banned now</label>
+                                        {% if active_bans %}
+                                            <table class="table table-sm table-bordered mb-2">
+                                                <thead class="thead-light"><tr><th>IP</th><th>Reason</th><th>Until</th><th></th></tr></thead>
+                                                <tbody>
+                                                {% for ban in active_bans %}
+                                                    <tr>
+                                                        <td><code>{{ ban.ip }}</code></td>
+                                                        <td><small>{{ ban.reason }}</small></td>
+                                                        <td class="text-nowrap"><small>{{ ban.until|date:"Y-m-d H:i" }}</small></td>
+                                                        <td><button type="submit" form="unban-form" name="ip" value="{{ ban.ip }}" class="btn btn-sm btn-link p-0">Unban</button></td>
+                                                    </tr>
+                                                {% endfor %}
+                                                </tbody>
+                                            </table>
+                                            <button type="submit" form="unban-form" name="ip" value="*" class="btn btn-sm btn-outline-secondary mb-2">Unban all</button>
+                                        {% else %}
+                                            <p class="small text-muted">No IP is banned.</p>
+                                        {% endif %}
+                                    {% endif %}
+                                </div>
+                            </div>
+                        </div>
+
+                        <div class="iq-card" id="antibot">
+                            <div class="iq-card-header"><div class="iq-header-title"><h4 class="card-title">Bot challenge</h4></div></div>
+                            <div class="iq-card-body">
+                                {% include 'dashboard/panel/_site_field.html' with field=form.antibot %}
+                                <div id="antibot-options">
+                                    <div class="row">
+                                        <div class="col-md-6" id="antibot-difficulty">{% include 'dashboard/panel/_site_field.html' with field=form.antibot_difficulty %}</div>
+                                        <div class="col-md-6">{% include 'dashboard/panel/_site_field.html' with field=form.antibot_ttl %}</div>
+                                    </div>
+                                    {% include 'dashboard/panel/_site_field.html' with field=form.antibot_paths %}
+                                    {% include 'dashboard/panel/_site_field.html' with field=form.antibot_exempt_paths %}
+                                    {% include 'dashboard/panel/_site_field.html' with field=form.antibot_exempt_ips %}
+                                    <p class="small text-muted mb-0">The challenge page is served by this panel through nginx at
+                                        <code>/__wafc_antibot/</code>. <code>robots.txt</code>, <code>/.well-known/</code> and
+                                        <code>/favicon.ico</code> are never challenged.</p>
+                                </div>
+                            </div>
+                        </div>
+
+                        </div>
+                        <div class="site-pane" data-pane="security">
+                        <div class="iq-card" id="headers">
+                            <div class="iq-card-header d-flex justify-content-between align-items-center">
+                                <div class="iq-header-title"><h4 class="card-title">Security headers and TLS</h4></div>
+                                <button type="button" class="btn btn-sm btn-outline-primary" id="recommended-headers"
+                                        title="HSTS 1 year (with HTTPS), X-Frame-Options SAMEORIGIN, nosniff, Referrer-Policy, hide the version">Use recommended</button>
+                            </div>
+                            <div class="iq-card-body">
+                                <div class="form-row">
+                                    <div class="col-md-6">{% include 'dashboard/panel/_site_field.html' with field=form.hsts %}</div>
+                                    <div class="col-md-6">{% include 'dashboard/panel/_site_field.html' with field=form.tls_profile %}</div>
+                                    <div class="col-md-6">{% include 'dashboard/panel/_site_field.html' with field=form.frame_options %}</div>
+                                    <div class="col-md-6">{% include 'dashboard/panel/_site_field.html' with field=form.referrer_policy %}</div>
+                                </div>
+                                {% include 'dashboard/panel/_site_field.html' with field=form.csp %}
+                                {% include 'dashboard/panel/_site_field.html' with field=form.permissions_policy %}
+                                {% include 'dashboard/panel/_site_field.html' with field=form.nosniff %}
+                                {% include 'dashboard/panel/_site_field.html' with field=form.hide_server_version %}
+                                <hr>
+                                {% include 'dashboard/panel/_site_field.html' with field=form.mtls %}
+                                <div id="mtls-options">
+                                    {% include 'dashboard/panel/_site_field.html' with field=form.mtls_ca %}
+                                    {% include 'dashboard/panel/_site_field.html' with field=form.mtls_path %}
+                                </div>
+                            </div>
+                        </div>
+
+                        </div>
+                        <div class="site-pane" data-pane="pages">
+                        <div class="iq-card" id="pages">
+                            <div class="iq-card-header"><div class="iq-header-title"><h4 class="card-title">Error pages, robots.txt, security.txt, CORS</h4></div></div>
+                            <div class="iq-card-body">
+                                {% include 'dashboard/panel/_site_field.html' with field=form.error_pages %}
+                                <div id="error-options">{% include 'dashboard/panel/_site_field.html' with field=form.error_contact %}</div>
+                                <div class="form-row">
+                                    <div class="col-md-6">{% include 'dashboard/panel/_site_field.html' with field=form.robots_txt %}</div>
+                                    <div class="col-md-6">{% include 'dashboard/panel/_site_field.html' with field=form.security_txt %}</div>
+                                </div>
+                                <hr>
+                                {% include 'dashboard/panel/_site_field.html' with field=form.cors_origins %}
+                                <div id="cors-options">
+                                    <div class="form-row">
+                                        <div class="col-md-6">{% include 'dashboard/panel/_site_field.html' with field=form.cors_methods %}</div>
+                                        <div class="col-md-6">{% include 'dashboard/panel/_site_field.html' with field=form.cors_headers %}</div>
+                                    </div>
+                                    {% include 'dashboard/panel/_site_field.html' with field=form.cors_credentials %}
+                                </div>
+                            </div>
+                        </div>
+
+                        </div>
+                        <div class="site-pane" data-pane="advanced">
+                        <div class="iq-card">
+                            <div class="iq-card-header"><div class="iq-header-title"><h4 class="card-title">Advanced</h4></div></div>
+                            <div class="iq-card-body">
+                                {% include 'dashboard/panel/_site_field.html' with field=form.custom_snippet %}
+                            </div>
+                        </div>
+                        </div>
+                        <div class="d-flex justify-content-between mb-4 site-pager">
+                            <button type="button" class="btn btn-sm btn-outline-secondary" data-step="-1">&larr; Previous</button>
+                            <button type="button" class="btn btn-sm btn-outline-primary" data-step="1">Next &rarr;</button>
+                        </div>
+                    </div>
+
+                    <div class="col-xl-5">
+                        <div class="iq-card" style="position: sticky; top: 90px;">
+                            <div class="iq-card-header"><div class="iq-header-title"><h4 class="card-title">Review and apply</h4></div></div>
+                            <div class="iq-card-body">
+                                {% if file_path %}<p class="small text-muted mb-2">File: <code>{{ file_path }}</code>
+                                    {% if site.applied_at %}<br>Last applied {{ site.applied_at|date:"Y-m-d H:i" }}{% endif %}</p>{% endif %}
+
+                                {% if preview.error %}
+                                    <div class="alert alert-danger small" style="white-space: pre-wrap;">{{ preview.error }}</div>
+                                {% elif preview %}
+                                    {% if preview.certificate_note %}
+                                        <div class="alert alert-info small mb-2">{{ preview.certificate_note }}</div>
+                                    {% endif %}
+                                    {% if preview.drifted %}
+                                        <div class="alert alert-warning small mb-2">The file on disk was edited outside the panel.
+                                            Applying replaces those edits (shown as removed lines below).</div>
+                                        <div class="form-check mb-2">
+                                            <input type="checkbox" name="force" id="force" class="form-check-input">
+                                            <label for="force" class="form-check-label">Overwrite manual changes</label>
+                                        </div>
+                                    {% endif %}
+                                    <ul class="nav nav-tabs small" role="tablist">
+                                        <li class="nav-item"><a class="nav-link active" data-toggle="tab" href="#pv-diff" role="tab">Changes</a></li>
+                                        <li class="nav-item"><a class="nav-link" data-toggle="tab" href="#pv-file" role="tab">Generated file</a></li>
+                                    </ul>
+                                    <div class="tab-content pt-2">
+                                        <div class="tab-pane fade show active" id="pv-diff" role="tabpanel">
+                                            {% if preview.changed %}
+                                                <pre class="site-diff bg-dark text-white p-2 rounded small mb-0">{% for line in preview.diff.splitlines %}<span class="{% if line|slice:':3' == '+++' or line|slice:':3' == '---' %}d-h{% elif line|first == '+' %}d-a{% elif line|first == '-' %}d-r{% elif line|first == '@' %}d-h{% endif %}">{{ line }}</span>
+{% endfor %}</pre>
+                                            {% else %}
+                                                <p class="text-muted small mb-0">The file on disk already matches these settings.</p>
+                                            {% endif %}
+                                        </div>
+                                        <div class="tab-pane fade" id="pv-file" role="tabpanel">
+                                            <pre class="bg-dark text-white p-2 rounded small mb-0">{{ preview.content|default:"(no file: the site is disabled)" }}</pre>
+                                        </div>
+                                    </div>
+                                {% else %}
+                                    <p class="text-muted small">Click <strong>Preview</strong> to see the nginx file these settings produce.</p>
+                                {% endif %}
+
+                                <div class="mt-3 d-flex flex-wrap" style="gap: 8px;">
+                                    <button type="submit" name="action" value="preview" class="btn btn-outline-primary">Preview</button>
+                                    <button type="submit" name="action" value="apply" class="btn btn-primary">
+                                        {% if is_new %}Create and apply{% else %}Save and apply{% endif %}
+                                    </button>
+                                </div>
+                                <small class="form-text text-muted">Applying writes the file, runs <code>nginx -t</code> and
+                                    reloads nginx. If the test fails, nothing is changed and the error is shown here.</small>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </form>
+
+            {% if site %}
+                <form method="post" action="{% url 'wafinstaller:site_delete' site.pk %}" class="mb-4"
+                      onsubmit="return confirm('Delete site {{ site.name|escapejs }}? Its nginx file is removed and nginx reloaded.');">
+                    {% csrf_token %}
+                    <button type="submit" class="btn btn-sm btn-outline-danger">Delete site</button>
+                </form>
+                    {% if site and site.pk %}
+                        <form id="health-now" method="post" action="{% url 'wafinstaller:site_health' site.pk %}">{% csrf_token %}</form>
+                        <form id="unban-form" method="post" action="{% url 'wafinstaller:site_unban' site.pk %}">{% csrf_token %}</form>
+                    {% endif %}
+            {% endif %}
+        </div>
+    </div>
+
+    <style>
+        .site-diff span { display: inline; }
+        .site-diff .d-a { color: #7ee787; }
+        .site-diff .d-r { color: #ff7b72; }
+        .site-diff .d-h { color: #79c0ff; }
+        .site-diff, #pv-file pre { max-height: 60vh; overflow: auto; white-space: pre; }
+    </style>
+    <style>
+        .site-tabs { display: flex; flex-wrap: nowrap; overflow-x: auto; list-style: none; padding: 0 0 2px; margin: 0 0 16px; gap: 6px; }
+        .site-tabs a { display: inline-block; padding: 6px 12px; border-radius: 20px; background: #fff; color: #0f2747;
+                       border: 1px solid #dbe4f0; font-weight: 500; font-size: 14px; white-space: nowrap;
+                       transition: background-color .15s, color .15s, border-color .15s; }
+        .site-tabs a:hover { text-decoration: none; border-color: #1f5ea8; }
+        .site-tabs a.active { background: #1f5ea8; color: #fff; border-color: #1f5ea8; }
+        .tab-note { font-size: 11px; margin-left: 2px; opacity: .8; }
+        .tab-note.err { background: #d64545; color: #fff; border-radius: 10px; padding: 1px 7px; opacity: 1; }
+        .site-pane { display: none; }
+        .site-pane.active { display: block; }
+        .site-head h4 small { font-size: 60%; }
+    </style>
+    <script>
+        (function () {
+            // Tabs: one group of cards at a time; the form still sends every field.
+            var links = Array.prototype.slice.call(document.querySelectorAll('.site-tabs a'));
+            var panes = Array.prototype.slice.call(document.querySelectorAll('.site-pane'));
+            if (!links.length) { return; }
+            var names = links.map(function (a) { return a.getAttribute('data-tab'); });
+            var ANCHORS = {limits: 'protection', antibot: 'protection', health: 'general', headers: 'security', pages: 'pages'};
+            var current = names[0];
+            function show(name, scroll) {
+                current = name;
+                links.forEach(function (a) { a.classList.toggle('active', a.getAttribute('data-tab') === name); });
+                panes.forEach(function (p) { p.classList.toggle('active', p.getAttribute('data-pane') === name); });
+                var i = names.indexOf(name);
+                document.querySelector('[data-step="-1"]').style.visibility = i > 0 ? 'visible' : 'hidden';
+                document.querySelector('[data-step="1"]').style.visibility = i < names.length - 1 ? 'visible' : 'hidden';
+                if (history.replaceState) { history.replaceState(null, '', '#tab-' + name); }
+                if (scroll) { document.querySelector('.site-tabs').scrollIntoView({behavior: 'smooth', block: 'start'}); }
+            }
+            links.forEach(function (a) {
+                a.addEventListener('click', function (e) { e.preventDefault(); show(a.getAttribute('data-tab')); });
+            });
+            document.querySelectorAll('.site-pager [data-step]').forEach(function (btn) {
+                btn.addEventListener('click', function () {
+                    var i = names.indexOf(current) + parseInt(btn.getAttribute('data-step'), 10);
+                    if (i >= 0 && i < names.length) { show(names[i], true); }
+                });
+            });
+            // Errors: count them on each tab and open the first tab that has one.
+            var firstError = null;
+            panes.forEach(function (p) {
+                var n = p.querySelectorAll('.text-danger.small').length;
+                var note = document.querySelector('[data-note="' + p.getAttribute('data-pane') + '"]');
+                if (n) {
+                    note.textContent = n; note.classList.add('err');
+                    note.title = n + ' field(s) to fix';
+                    if (!firstError) { firstError = p.getAttribute('data-pane'); }
+                }
+            });
+            var hash = location.hash.replace('#', '');
+            var start = firstError || (hash.indexOf('tab-') === 0 ? hash.slice(4) : ANCHORS[hash]) || names[0];
+            show(names.indexOf(start) >= 0 ? start : names[0]);
+            if (ANCHORS[hash] && !firstError) {
+                var el = document.getElementById(hash);
+                if (el) { setTimeout(function () { el.scrollIntoView({block: 'start'}); }, 50); }
+            }
+
+            // Live "N on" next to the tab names.
+            function val(id) { var el = document.getElementById(id); return el ? (el.type === 'checkbox' ? el.checked : el.value.trim()) : ''; }
+            function count(list) { return list.filter(Boolean).length; }
+            function notes() {
+                var on = {
+                    protection: count([val('id_waf_mode') !== 'off',
+                                       document.querySelectorAll('input[name="ip_lists"]:checked').length > 0,
+                                       val('id_client_ip_header'),
+                                       (parseInt(val('id_rate_limit'), 10) || 0) > 0 || (parseInt(val('id_conn_limit'), 10) || 0) > 0 || val('id_rate_rules'),
+                                       val('id_bad_behavior'), val('id_antibot')]),
+                    security: count([val('id_hsts'), val('id_frame_options'), val('id_nosniff'), val('id_referrer_policy'),
+                                     val('id_csp'), val('id_permissions_policy'), val('id_mtls')]),
+                    pages: count([val('id_error_pages'), val('id_robots_txt'), val('id_security_txt'), val('id_cors_origins')]),
+                    advanced: count([val('id_custom_snippet')])
+                };
+                Object.keys(on).forEach(function (k) {
+                    var note = document.querySelector('[data-note="' + k + '"]');
+                    if (note && !note.classList.contains('err')) { note.textContent = on[k] ? '· ' + on[k] + ' on' : ''; }
+                });
+            }
+            document.getElementById('siteForm').addEventListener('change', notes);
+            notes();
+
+            // Recommended security headers.
+            var rec = document.getElementById('recommended-headers');
+            if (rec) {
+                rec.addEventListener('click', function () {
+                    var tls = val('id_tls_mode') && val('id_tls_mode') !== 'none';
+                    var set = function (id, v) { var el = document.getElementById(id); if (!el) { return; }
+                        if (el.type === 'checkbox') { el.checked = v; } else { el.value = v; }
+                        el.dispatchEvent(new Event('change', {bubbles: true})); };
+                    if (tls && !val('id_hsts')) { set('id_hsts', '31536000'); }
+                    if (!val('id_frame_options')) { set('id_frame_options', 'SAMEORIGIN'); }
+                    if (!val('id_referrer_policy')) { set('id_referrer_policy', 'strict-origin-when-cross-origin'); }
+                    set('id_nosniff', true);
+                    set('id_hide_server_version', true);
+                    rec.textContent = tls ? 'Recommended values set' : 'Set (HSTS needs HTTPS)';
+                });
+            }
+        })();
+        (function () {
+            var type = document.getElementById('id_site_type');
+            var tls = document.getElementById('id_tls_mode');
+            function sync() {
+                document.querySelectorAll('[data-site-type]').forEach(function (el) {
+                    el.style.display = el.getAttribute('data-site-type') === type.value ? '' : 'none';
+                });
+                document.querySelectorAll('[data-site-type-not]').forEach(function (el) {
+                    el.style.display = el.getAttribute('data-site-type-not') === type.value ? 'none' : '';
+                });
+                document.querySelectorAll('[data-tls]').forEach(function (el) {
+                    el.style.display = tls.value !== 'none' ? '' : 'none';
+                });
+                document.querySelectorAll('[data-tls-mode]').forEach(function (el) {
+                    el.style.display = el.getAttribute('data-tls-mode') === tls.value ? '' : 'none';
+                });
+            }
+            type.addEventListener('change', sync);
+            tls.addEventListener('change', sync);
+            sync();
+        })();
+
+        // Backend group editor: rows <-> the backends textarea (one server per line).
+        (function () {
+            // Show the options of a feature only when it is on.
+            function toggle(controlId, boxId, isOn) {
+                var control = document.getElementById(controlId), box = document.getElementById(boxId);
+                if (!control || !box) { return; }
+                function sync() { box.style.display = isOn(control) ? '' : 'none'; }
+                control.addEventListener('change', sync);
+                control.addEventListener('input', sync);
+                sync();
+            }
+            var checked = function (el) { return el.checked; };
+            toggle('id_bad_behavior', 'bb-options', checked);
+            toggle('id_mtls', 'mtls-options', checked);
+            toggle('id_error_pages', 'error-options', checked);
+            toggle('id_cors_origins', 'cors-options', function (el) { return el.value.trim() !== ''; });
+            toggle('id_antibot', 'antibot-options', function (el) { return el.value !== ''; });
+            toggle('id_antibot', 'antibot-difficulty', function (el) { return el.value === 'javascript'; });
+        })();
+        (function () {
+            var mode = document.getElementById('id_health_check');
+            var box = document.getElementById('health-options');
+            if (!mode || !box) { return; }
+            function sync() {
+                box.style.display = mode.value ? '' : 'none';
+                box.querySelectorAll('[data-health="http"]').forEach(function (el) {
+                    el.style.display = mode.value === 'http' ? '' : 'none';
+                });
+            }
+            mode.addEventListener('change', sync);
+            sync();
+        })();
+        (function () {
+            var text = document.getElementById('id_backends');
+            var rows = document.getElementById('backends-rows');
+            var editor = document.getElementById('backends-editor');
+            var textBox = document.getElementById('backends-text');
+            var method = document.getElementById('id_lb_method');
+            if (!text || !rows) { return; }
+
+            function parse(line) {
+                var parts = line.trim().split(/\s+/), s = {url: parts[0] || '', weight: '', max_fails: '', fail_timeout: '', role: 'active'};
+                parts.slice(1).forEach(function (p) {
+                    var kv = p.split('=');
+                    if (kv.length === 2 && kv[0] in s) { s[kv[0]] = kv[1].replace(/s$/, ''); }
+                    else if (p === 'backup' || p === 'down') { s.role = p; }
+                    else { s.url += ' ' + p; }  // unknown text stays visible and is reported by the server
+                });
+                return s;
+            }
+            function serialize() {
+                var lines = [];
+                rows.querySelectorAll('tr').forEach(function (tr) {
+                    var v = function (n) { return tr.querySelector('[data-k="' + n + '"]').value.trim(); };
+                    if (!v('url')) { return; }
+                    var line = [v('url')];
+                    if (v('weight') && v('weight') !== '1') { line.push('weight=' + v('weight')); }
+                    if (v('max_fails') && v('max_fails') !== '1') { line.push('max_fails=' + v('max_fails')); }
+                    if (v('fail_timeout') && v('fail_timeout') !== '10') { line.push('fail_timeout=' + v('fail_timeout') + 's'); }
+                    if (v('role') !== 'active') { line.push(v('role')); }
+                    lines.push(line.join(' '));
+                });
+                text.value = lines.join('\n');
+            }
+            function input(k, value, attrs) {
+                return '<input class="form-control form-control-sm" data-k="' + k + '" ' + (attrs || '') + '>';
+            }
+            function addRow(s) {
+                var tr = document.createElement('tr');
+                tr.innerHTML =
+                    '<td>' + input('url', '', 'placeholder="http://10.0.0.1:8080" spellcheck="false" style="font-family: monospace;"') + '</td>' +
+                    '<td>' + input('weight', '', 'type="number" min="1" max="100" placeholder="1"') + '</td>' +
+                    '<td>' + input('max_fails', '', 'type="number" min="0" max="100" placeholder="1"') + '</td>' +
+                    '<td>' + input('fail_timeout', '', 'type="number" min="1" max="3600" placeholder="10"') + '</td>' +
+                    '<td><select class="form-control form-control-sm" data-k="role">' +
+                    '<option value="active">Active</option><option value="backup">Backup</option><option value="down">Down</option></select></td>' +
+                    '<td class="text-center"><button type="button" class="btn btn-sm btn-link text-danger p-0" title="Remove">&times;</button></td>';
+                ['url', 'weight', 'max_fails', 'fail_timeout', 'role'].forEach(function (k) {
+                    tr.querySelector('[data-k="' + k + '"]').value = s[k];
+                });
+                tr.querySelector('button').addEventListener('click', function () {
+                    tr.remove();
+                    if (!rows.children.length) { addRow(parse('')); }
+                    serialize();
+                });
+                tr.addEventListener('input', serialize);
+                tr.addEventListener('change', serialize);
+                rows.appendChild(tr);
+            }
+            function load() {
+                rows.innerHTML = '';
+                var lines = text.value.split('\n').filter(function (l) { return l.trim(); });
+                (lines.length ? lines : ['']).forEach(function (l) { addRow(parse(l)); });
+            }
+            function syncBackup() {
+                // nginx accepts backup servers only with round robin and least connections.
+                var ok = method && (method.value === 'round_robin' || method.value === 'least_conn');
+                rows.querySelectorAll('option[value="backup"]').forEach(function (o) { o.disabled = !ok; });
+            }
+            document.getElementById('backend-add').addEventListener('click', function () { addRow(parse('')); syncBackup(); });
+            document.getElementById('backends-as-text').addEventListener('click', function (e) {
+                e.preventDefault();
+                var showText = textBox.style.display === 'none';
+                if (!showText) { load(); syncBackup(); }
+                textBox.style.display = showText ? '' : 'none';
+                editor.style.display = showText ? 'none' : '';
+                this.textContent = showText ? 'Edit as table' : 'Edit as text';
+            });
+            if (method) { method.addEventListener('change', syncBackup); }
+            load();
+            syncBackup();
+        })();
+        (function () {
+        var header = document.getElementById("id_client_ip_header");
+        var box = document.getElementById("trusted-proxies-box");
+        if (!header || !box) { return; }
+        var proxies = document.getElementById("id_trusted_proxies");
+        function toggle() { box.style.display = header.value ? "" : "none"; }
+        header.addEventListener("change", toggle);
+        toggle();
+        document.getElementById("cloudflare-ranges").addEventListener("click", function () {
+            proxies.value = JSON.parse(document.getElementById("cloudflare-ranges-data").textContent).join("\n");
+            if (header.value === "X-Real-IP" || header.value === "") { header.value = "CF-Connecting-IP"; toggle(); }
+        });
+    })();
+    (function () {
+        var store = document.getElementById("id_listen_ports");
+        var rows = document.getElementById("ports-rows");
+        var tls = document.getElementById("id_tls_mode");
+        if (!store || !rows) { return; }
+        function save() {
+            var lines = [];
+            rows.querySelectorAll("tr").forEach(function (tr) {
+                var port = tr.querySelector("[data-k=port]").value.trim();
+                if (port) { lines.push(port + (tr.querySelector("[data-k=ssl]").checked ? " ssl" : "")); }
+            });
+            store.value = lines.join("\n");
+            var anySsl = rows.querySelector("[data-k=ssl]:checked") !== null;
+            document.getElementById("ports-ssl-warning").style.display = anySsl && tls.value === "none" ? "" : "none";
+        }
+        function addRow(port, ssl) {
+            var tr = document.createElement("tr");
+            tr.innerHTML = '<td><input type="number" min="1" max="65535" class="form-control form-control-sm" data-k="port"></td>' +
+                '<td class="text-center align-middle"><input type="checkbox" data-k="ssl"></td>' +
+                '<td class="text-center"><button type="button" class="btn btn-sm btn-link text-danger p-0" title="Remove">&times;</button></td>';
+            tr.querySelector("[data-k=port]").value = port || "";
+            tr.querySelector("[data-k=ssl]").checked = !!ssl;
+            tr.querySelector("button").addEventListener("click", function () { tr.remove(); save(); });
+            tr.addEventListener("input", save);
+            tr.addEventListener("change", save);
+            rows.appendChild(tr);
+            return tr;
+        }
+        store.value.split(/[\n,]+/).forEach(function (line) {
+            var parts = line.trim().split(/\s+/);
+            if (parts[0]) { addRow(parts[0], (parts[1] || "").toLowerCase() === "ssl"); }
+        });
+        if (!rows.children.length) { addRow("80", false); }
+        document.getElementById("port-add").addEventListener("click", function () {
+            addRow("", tls.value !== "none").querySelector("input").focus();
+        });
+        tls.addEventListener("change", function () {
+            // Picking a certificate with no SSL port yet: add the usual 443.
+            if (tls.value !== "none" && !rows.querySelector("[data-k=ssl]:checked")) {
+                var taken = Array.prototype.some.call(rows.querySelectorAll("[data-k=port]"), function (i) { return i.value === "443"; });
+                if (!taken) { addRow("443", true); }
+            }
+            save();
+        });
+        save();
+    })();
+</script>
+{% endblock %}

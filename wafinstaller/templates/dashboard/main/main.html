@@ -7,7 +7,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1, shrink-to-fit=no">
     <title>{% block title %}Owasp Wafcontrol{% endblock %}</title>
     <!-- Favicon -->
-    <link rel="shortcut icon" href="https://owasp.org/www--site-theme/favicon.ico"/>
+    <link rel="shortcut icon" href="{% static 'dashboard/images/favicon.ico' %}"/>
     <!-- Bootstrap CSS -->
     <link rel="stylesheet" href="{% static 'dashboard/css/bootstrap.min.css' %}">
     <!-- Typography CSS -->
@@ -102,6 +102,14 @@
 
                     <!-- ===== Protection ===== -->
                     <li class="iq-menu-title"><i class="ri-subtract-line"></i><span>Protection</span></li>
+
+                    {% if nginx_installed %}
+                    <li class="{% if page in 'sites site_add site_edit' %}active{% endif %}">
+                        <a href="{% url 'wafinstaller:sites' %}" class="iq-waves-effect">
+                            <i class="las la-globe iq-arrow-left"></i><span>Sites</span>
+                        </a>
+                    </li>
+                    {% endif %}
 
                     <li class="{% if page in 'crs_rules categorized_files' %}active{% endif %}">
                         <a href="#rule-management" class="iq-waves-effect" data-toggle="collapse"

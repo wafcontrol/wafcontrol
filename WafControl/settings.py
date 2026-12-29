@@ -71,6 +71,18 @@ MIDDLEWARE = [
 # WafControl release shown in the panel (sidebar + footer)
 APP_VERSION = '1.1.0'
 
+# Managed sites: Let's Encrypt through certbot. Empty server = Let's Encrypt production;
+# for tests use https://acme-staging-v02.api.letsencrypt.org/directory.
+WAFCONTROL_ACME_SERVER = env('WAFCONTROL_ACME_SERVER', default='')
+WAFCONTROL_CERTBOT = env('WAFCONTROL_CERTBOT', default='')
+WAFCONTROL_CERTBOT_DIR = env('WAFCONTROL_CERTBOT_DIR', default='/etc/letsencrypt')
+# GeoLite2 download URL (MaxMind's by default).
+WAFCONTROL_GEOIP_URL = env('WAFCONTROL_GEOIP_URL', default='')
+# IP2Location download URL template ({token} and {file} are filled in).
+WAFCONTROL_IP2LOCATION_URL = env('WAFCONTROL_IP2LOCATION_URL', default='')
+# Where nginx reaches this panel to show the bot challenge of a site (the installer's gunicorn socket).
+WAFCONTROL_ANTIBOT_UPSTREAM = env('WAFCONTROL_ANTIBOT_UPSTREAM', default='http://unix:/run/wafcontrol/gunicorn.sock')
+
 ROOT_URLCONF = 'WafControl.urls'
 
 TEMPLATES = [

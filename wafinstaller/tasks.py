@@ -275,6 +275,8 @@ def _update_waf_attacks_core(mod, backend: str) -> str:
                         ip=ip,
                         country=country_info.get("country", "-"),
                         flag=country_info.get("iso_code", "-"),
+                        region=_no_nul(country_info.get("region") or "")[:128],
+                        city=_no_nul(country_info.get("city") or "")[:128],
                         rule_id=_no_nul(rid or ""),
                         message=_no_nul(msg or ""),
                         uri=_no_nul(full_uri or "")[:2048],
@@ -410,6 +412,11 @@ def delete_old_attacks():
     deleted_count, _ = Attack.objects.filter(timestamp__lt=cutoff).delete()
     # Requests no longer referenced by any attack (bodies/headers can be large).
     AttackRequest.objects.filter(attacks__isnull=True).delete()
+    try:  # per-minute site traffic follows the same retention
+        from wafinstaller.models import SiteTraffic
+        SiteTraffic.objects.filter(minute__lt=cutoff).delete()
+    except Exception:
+        pass
     return f"Deleted {deleted_count} old attacks."
 
 
@@ -520,3 +527,79 @@ def send_due_reports():
     except (ProgrammingError, OperationalError) as e:
         # The report table does not exist until `migrate` is run after an update.
         return f"reports skipped: {e.__class__.__name__}"
+
+
+@shared_task
+def renew_site_certificates():
+    """Renew Let's Encrypt certificates of managed sites that are due (certbot skips the others)."""
+    from wafinstaller.models import Site
+    from wafinstaller.sites.acme import AcmeError, LetsEncryptClient
+    try:
+        if not Site.objects.filter(tls_mode=Site.TLS_LETSENCRYPT).exists():
+            return "No Let's Encrypt sites."
+        return LetsEncryptClient(timeout=900).renew()  # certbot first waits up to 8 min on purpose
+    except AcmeError as e:
+        logger.warning("Certificate renewal failed: %s", e)
+        return str(e)
+    except Exception as e:  # table missing before migrate, etc.
+        return f"skipped: {e}"
+
+
+@shared_task
+def refresh_ip_list_feeds():
+    """Download the feed of every IP list that has one; a failed feed keeps its previous entries."""
+    from wafinstaller.helper.ip_lists import IpListError, IpListService
+    from wafinstaller.models import IpList
+    try:
+        lists = list(IpList.objects.filter(kind=IpList.KIND_IP).exclude(source_url=""))
+    except Exception as e:  # table or column missing before migrate
+        return f"skipped: {e}"
+    service, done = IpListService(), []
+    for ip_list in lists:
+        try:
+            done.append(f"{ip_list.name}: {service.refresh_feed(ip_list)}")
+        except IpListError as e:
+            logger.warning("IP list feed failed: %s", e)
+            done.append(str(e))
+    return "; ".join(done) or "No feeds."
+
+
+@shared_task
+def update_geoip_database():
+    """Download a new GeoIP database from each configured source when the installed one is old
+    (MaxMind publishes twice a week, IP2Location LITE monthly). The active choice is not changed."""
+    from wafinstaller.helper.geo_database import SOURCES, GeoDatabaseError
+    done = []
+    for source in SOURCES:
+        try:
+            if not source.is_configured() or not source.is_due():
+                continue
+            key = source.download(activate=False)
+            done.append(f"{source.label}: installed {key}")
+        except GeoDatabaseError as e:
+            source.record(str(e))
+            logger.warning("GeoIP update from %s failed: %s", source.label, e)
+            done.append(f"{source.label}: {e}")
+        except Exception as e:  # tables missing before migrate, etc.
+            done.append(f"{source.label}: skipped ({e})")
+    return "; ".join(done) or "Nothing to update."
+
+
+@shared_task
+def check_backend_health():
+    """Probe the backends of sites with a health check whose interval has passed (runs every 5 seconds)."""
+    from wafinstaller.sites.health import check_due_sites
+    try:
+        return "; ".join(check_due_sites()) or "No change."
+    except Exception as e:  # columns missing before migrate, etc.
+        return f"skipped: {e}"
+
+
+@shared_task
+def process_site_logs():
+    """Read the sites' access logs: traffic statistics, bad behavior bans and ban expiry (every 10 seconds)."""
+    from wafinstaller.sites.traffic import process_all_sites
+    try:
+        return "; ".join(process_all_sites()) or "No change."
+    except Exception as e:  # tables missing before migrate, etc.
+        return f"skipped: {e}"

@@ -30,6 +30,29 @@ app.conf.beat_schedule = {
         'task': 'wafinstaller.tasks.delete_old_attacks',
         'schedule': crontab(hour=3, minute=0),
     },
+    'update-geoip-database-daily': {
+        'task': 'wafinstaller.tasks.update_geoip_database',
+        'schedule': crontab(hour=5, minute=41),
+    },
+    'refresh-ip-list-feeds-every-6-hours': {
+        'task': 'wafinstaller.tasks.refresh_ip_list_feeds',
+        'schedule': crontab(hour='*/6', minute=23),
+    },
+    # Each site has its own interval (5 s or more); the task only probes the sites that are due.
+    'check-backend-health-every-5-seconds': {
+        'task': 'wafinstaller.tasks.check_backend_health',
+        'schedule': 5.0,
+        'options': {'expires': 4},
+    },
+    'process-site-logs-every-10-seconds': {
+        'task': 'wafinstaller.tasks.process_site_logs',
+        'schedule': 10.0,
+        'options': {'expires': 9},
+    },
+    'renew-site-certificates-daily': {
+        'task': 'wafinstaller.tasks.renew_site_certificates',
+        'schedule': crontab(hour=4, minute=17),
+    },
     'send-due-reports-every-5-minutes': {
         'task': 'wafinstaller.tasks.send_due_reports',
         'schedule': crontab(minute='*/5'),
